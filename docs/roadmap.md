@@ -93,6 +93,13 @@ v1.2.0, phase 2 v1.3.0, both built). Ops log and small finished items:
 
 ## Next up
 
+**GW11 check-in run 2026-11-26**, see [sprints/gw11-check-in.md](sprints/gw11-check-in.md). Routine read, no model
+change. GW11: bias +0.116, MAE 1.331, r 0.445, the weakest v1.7.0 week on MAE and r but inside every trigger; last-5
+won both metrics in arm A, the model won both in arm B. DSI-221: goals/assists were under-predicted in GW10–11, so
+the pooled gap has halved (goals −0.021, assists −0.012); clean sheet still +0.073. Integrity holds apart from a
+rounding-sized excursion (outfield minutes 899.7, start sum 10.006) recorded but not traced. Next: the GW14 re-read of
+DSI-221 (~2026-12-08).
+
 **GW10 batch run 2026-11-09**, see [sprints/gw10-check-in.md](sprints/gw10-check-in.md). GW10: bias +0.067, MAE 1.196,
 r 0.543 (highest on record). DSI-186 gate **not met** (pooled tie with last-5; the model loses on no-shows and
 goalkeepers). DSI-51: `scope=minutes` clears 4/4 seasons but is not shipped: on top of DSI-185's minutes model it adds
