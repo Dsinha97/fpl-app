@@ -153,7 +153,7 @@ ones that fail *silently*, so nothing warns you:
 
 Read-only subagents in `.claude/agents/`. For any multi-step build, run `wiki-retriever`
 (`docs/wiki/`), `history-retriever` (sprints, roadmap, Linear, git) and `code-retriever` (code, via
-graft) **in parallel**, then pass their results and the available skill list to `planner`, and
+graft) and `gotcha-retriever` (`plans-private/Gotchas/`, private) **in parallel**, then pass their results and the available skill list to `planner`, and
 execute its plan in the main session. Subagents cannot start subagents, so the session does the
 orchestration. The planner plans only; it does not invoke skills or edit files.
 
