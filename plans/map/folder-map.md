@@ -24,7 +24,7 @@
 | Path | Kind (status) | Git | Files: text / docs / media / other | Ingested | What it is |
 |---|---|---|---|---|---|
 | [.agents](../../.agents/) | other (unknown) | ignored | 8 / 0 / 0 / 1 | - | (description needed) |
-| [.claude](../../.claude/) | other (unknown) | tracked | 23 / 0 / 0 / 6 | - | (description needed) |
+| [.claude](../../.claude/) | other (unknown) | tracked | 24 / 0 / 0 / 6 | - | (description needed) |
 | [.github](../../.github/) | other (unknown) | tracked | 2 / 0 / 0 / 1 | - | (description needed) |
 | [.gitignore](../../.gitignore) | file (unknown) | tracked | 0 / 0 / 0 / 1 | - | (description needed) |
 | [.ignore](../../.ignore) | file (unknown) | tracked | 0 / 0 / 0 / 1 | - | (description needed) |
@@ -55,7 +55,6 @@
 | [package-lock.json](../../package-lock.json) | file (unknown) | tracked | 1 / 0 / 0 / 0 | - | (description needed) |
 | [package.json](../../package.json) | file (unknown) | tracked | 1 / 0 / 0 / 0 | - | (description needed) |
 | [plans](../../plans/) | plan (unknown) | tracked | 4 / 0 / 0 / 0 | - | (description needed) |
-| [plans-private](../../plans-private/) | other (unknown) | ignored | 27 / 0 / 0 / 3 | - | (description needed) |
 | [plans/map](../../plans/map/) | plan (unknown) | tracked | 3 / 0 / 0 / 0 | - | (description needed) |
 | [postcss.config.mjs](../../postcss.config.mjs) | file (unknown) | tracked | 1 / 0 / 0 / 0 | - | (description needed) |
 | [public](../../public/) | other (unknown) | tracked | 2 / 0 / 4 / 1 | - | (description needed) |

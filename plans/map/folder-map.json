@@ -37,13 +37,13 @@
    "kind": "other",
    "git": "tracked",
    "files": {
-    "text": 23,
+    "text": 24,
     "docs": 0,
     "media": 0,
     "other": 6
    },
    "formats": [
-    ".md 16",
+    ".md 17",
     ".cjs 4",
     ".json 4",
     ".sql 2",
@@ -675,28 +675,6 @@
    "formats": [
     ".json 3",
     ".md 1"
-   ],
-   "status": "unknown",
-   "reader": "Read",
-   "ingested": "-",
-   "description": "",
-   "aliases": []
-  },
-  {
-   "path": "plans-private",
-   "type": "folder",
-   "kind": "other",
-   "git": "ignored",
-   "files": {
-    "text": 27,
-    "docs": 0,
-    "media": 0,
-    "other": 3
-   },
-   "formats": [
-    ".md 25",
-    "(none) 3",
-    ".txt 2"
    ],
    "status": "unknown",
    "reader": "Read",

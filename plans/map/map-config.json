@@ -1,6 +1,8 @@
 {
   "deny_names": [],
-  "deny_prefixes": [],
+  "deny_prefixes": [
+    "plans-private"
+  ],
   "deny_fragments": [],
   "heldout": {
     "pattern": "",
@@ -19,7 +21,7 @@
     "plans": "plan",
     "tools": "tool"
   },
-  "wiki_dir": "wiki",
-  "manifest": "wiki/.manifest.json",
+  "wiki_dir": "docs/wiki",
+  "manifest": "docs/wiki/.manifest.json",
   "extra_notes": []
 }
