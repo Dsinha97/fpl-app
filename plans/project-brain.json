@@ -1,0 +1,11 @@
+{
+  "wiki_dir": "docs/wiki",
+  "sources_dir": "docs/sources",
+  "log": "docs/wiki/log.md",
+  "decisions_dir": "plans-private/Decisions",
+  "gotchas_dir": "plans-private/Gotchas",
+  "private_dirs": [
+    "plans-private"
+  ],
+  "public_repo": true
+}
