@@ -139,3 +139,4 @@ __pycache__/
 
 # project-brain: plugin copy, not tracked (CodeQL flags its audit printing)
 tools/pb.py
+.pii-store/
