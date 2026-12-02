@@ -1,0 +1,879 @@
+{
+ "schema": 1,
+ "generated_by": "tools/build_folder_map.py",
+ "rules": [
+  "Paths excluded by rule (restricted material, archives, caches, credentials, agent worktrees and anything the project config adds) are not opened, counted or named here.",
+  "Card text is shown only for files git tracks under `plans/`; never under `sources/`, and never for a folder or file name containing report, results, funding, writeup, blind, held-out, private or confidential.",
+  "File counts change daily; `--check` reports count changes as warnings and a missing or extra path as a failure."
+ ],
+ "rows": [
+  {
+   "path": ".agents",
+   "type": "folder",
+   "kind": "other",
+   "git": "ignored",
+   "files": {
+    "text": 8,
+    "docs": 0,
+    "media": 0,
+    "other": 1
+   },
+   "formats": [
+    ".md 5",
+    ".json 1",
+    ".sh 1",
+    ".sql 1",
+    ".ts 1"
+   ],
+   "status": "unknown",
+   "reader": "Read",
+   "ingested": "-",
+   "description": "",
+   "aliases": []
+  },
+  {
+   "path": ".claude",
+   "type": "folder",
+   "kind": "other",
+   "git": "tracked",
+   "files": {
+    "text": 24,
+    "docs": 0,
+    "media": 0,
+    "other": 6
+   },
+   "formats": [
+    ".md 17",
+    ".cjs 4",
+    ".json 4",
+    ".sql 2",
+    ".mjs 1"
+   ],
+   "status": "unknown",
+   "reader": "Read",
+   "ingested": "-",
+   "description": "",
+   "aliases": []
+  },
+  {
+   "path": ".github",
+   "type": "folder",
+   "kind": "other",
+   "git": "tracked",
+   "files": {
+    "text": 2,
+    "docs": 0,
+    "media": 0,
+    "other": 1
+   },
+   "formats": [
+    ".yml 2",
+    "(none) 1"
+   ],
+   "status": "unknown",
+   "reader": "Read",
+   "ingested": "-",
+   "description": "",
+   "aliases": []
+  },
+  {
+   "path": ".gitignore",
+   "type": "file",
+   "kind": "file",
+   "git": "tracked",
+   "files": {
+    "text": 0,
+    "docs": 0,
+    "media": 0,
+    "other": 1
+   },
+   "formats": [
+    "(none) 1"
+   ],
+   "status": "unknown",
+   "reader": "-",
+   "ingested": "-",
+   "description": "",
+   "aliases": []
+  },
+  {
+   "path": ".ignore",
+   "type": "file",
+   "kind": "file",
+   "git": "tracked",
+   "files": {
+    "text": 0,
+    "docs": 0,
+    "media": 0,
+    "other": 1
+   },
+   "formats": [
+    "(none) 1"
+   ],
+   "status": "unknown",
+   "reader": "-",
+   "ingested": "-",
+   "description": "",
+   "aliases": []
+  },
+  {
+   "path": ".mcp.json",
+   "type": "file",
+   "kind": "file",
+   "git": "tracked",
+   "files": {
+    "text": 1,
+    "docs": 0,
+    "media": 0,
+    "other": 0
+   },
+   "formats": [
+    ".json 1"
+   ],
+   "status": "unknown",
+   "reader": "Read",
+   "ingested": "-",
+   "description": "",
+   "aliases": []
+  },
+  {
+   "path": ".next",
+   "type": "folder",
+   "kind": "other",
+   "git": "ignored",
+   "files": {
+    "text": 999,
+    "docs": 0,
+    "media": 4,
+    "other": 1266
+   },
+   "formats": [
+    ".js 721",
+    ".map 588",
+    ".meta 278",
+    ".sst 243",
+    ".json 236"
+   ],
+   "status": "unknown",
+   "reader": "Read",
+   "ingested": "-",
+   "description": "",
+   "aliases": []
+  },
+  {
+   "path": ".nvmrc",
+   "type": "file",
+   "kind": "file",
+   "git": "tracked",
+   "files": {
+    "text": 0,
+    "docs": 0,
+    "media": 0,
+    "other": 1
+   },
+   "formats": [
+    "(none) 1"
+   ],
+   "status": "unknown",
+   "reader": "-",
+   "ingested": "-",
+   "description": "",
+   "aliases": []
+  },
+  {
+   "path": ".obsidian",
+   "type": "folder",
+   "kind": "other",
+   "git": "ignored",
+   "files": {
+    "text": 7,
+    "docs": 0,
+    "media": 0,
+    "other": 1
+   },
+   "formats": [
+    ".json 6",
+    ".bak-2026-10-18 1",
+    ".css 1"
+   ],
+   "status": "unknown",
+   "reader": "Read",
+   "ingested": "-",
+   "description": "",
+   "aliases": []
+  },
+  {
+   "path": ".wrangler",
+   "type": "folder",
+   "kind": "other",
+   "git": "ignored",
+   "files": {
+    "text": 0,
+    "docs": 0,
+    "media": 0,
+    "other": 6
+   },
+   "formats": [
+    ".sqlite 2",
+    ".sqlite-shm 2",
+    ".sqlite-wal 2"
+   ],
+   "status": "unknown",
+   "reader": "-",
+   "ingested": "-",
+   "description": "",
+   "aliases": []
+  },
+  {
+   "path": "AGENTS.md",
+   "type": "file",
+   "kind": "file",
+   "git": "tracked",
+   "files": {
+    "text": 1,
+    "docs": 0,
+    "media": 0,
+    "other": 0
+   },
+   "formats": [
+    ".md 1"
+   ],
+   "status": "unknown",
+   "reader": "Read",
+   "ingested": "-",
+   "description": "",
+   "aliases": []
+  },
+  {
+   "path": "CLAUDE.md",
+   "type": "file",
+   "kind": "file",
+   "git": "tracked",
+   "files": {
+    "text": 1,
+    "docs": 0,
+    "media": 0,
+    "other": 0
+   },
+   "formats": [
+    ".md 1"
+   ],
+   "status": "unknown",
+   "reader": "Read",
+   "ingested": "-",
+   "description": "",
+   "aliases": []
+  },
+  {
+   "path": "GEMINI.md",
+   "type": "file",
+   "kind": "file",
+   "git": "tracked",
+   "files": {
+    "text": 1,
+    "docs": 0,
+    "media": 0,
+    "other": 0
+   },
+   "formats": [
+    ".md 1"
+   ],
+   "status": "unknown",
+   "reader": "Read",
+   "ingested": "-",
+   "description": "",
+   "aliases": []
+  },
+  {
+   "path": "LICENSE",
+   "type": "file",
+   "kind": "file",
+   "git": "tracked",
+   "files": {
+    "text": 0,
+    "docs": 0,
+    "media": 0,
+    "other": 1
+   },
+   "formats": [
+    "(none) 1"
+   ],
+   "status": "unknown",
+   "reader": "-",
+   "ingested": "-",
+   "description": "",
+   "aliases": []
+  },
+  {
+   "path": "README.md",
+   "type": "file",
+   "kind": "file",
+   "git": "tracked",
+   "files": {
+    "text": 1,
+    "docs": 0,
+    "media": 0,
+    "other": 0
+   },
+   "formats": [
+    ".md 1"
+   ],
+   "status": "unknown",
+   "reader": "Read",
+   "ingested": "-",
+   "description": "",
+   "aliases": []
+  },
+  {
+   "path": "References",
+   "type": "folder",
+   "kind": "other",
+   "git": "ignored",
+   "files": {
+    "text": 28,
+    "docs": 0,
+    "media": 7,
+    "other": 0
+   },
+   "formats": [
+    ".md 28",
+    ".jpg 7"
+   ],
+   "status": "unknown",
+   "reader": "Read",
+   "ingested": "-",
+   "description": "",
+   "aliases": []
+  },
+  {
+   "path": "Screens",
+   "type": "folder",
+   "kind": "other",
+   "git": "ignored",
+   "files": {
+    "text": 0,
+    "docs": 0,
+    "media": 49,
+    "other": 0
+   },
+   "formats": [
+    ".png 48",
+    ".gif 1"
+   ],
+   "status": "unknown",
+   "reader": "none (media)",
+   "ingested": "-",
+   "description": "",
+   "aliases": []
+  },
+  {
+   "path": "app",
+   "type": "folder",
+   "kind": "other",
+   "git": "tracked",
+   "files": {
+    "text": 47,
+    "docs": 0,
+    "media": 2,
+    "other": 0
+   },
+   "formats": [
+    ".tsx 42",
+    ".ts 3",
+    ".css 1",
+    ".ico 1",
+    ".png 1"
+   ],
+   "status": "unknown",
+   "reader": "Read",
+   "ingested": "-",
+   "description": "",
+   "aliases": []
+  },
+  {
+   "path": "components",
+   "type": "folder",
+   "kind": "other",
+   "git": "tracked",
+   "files": {
+    "text": 81,
+    "docs": 0,
+    "media": 0,
+    "other": 0
+   },
+   "formats": [
+    ".tsx 78",
+    ".ts 3"
+   ],
+   "status": "unknown",
+   "reader": "Read",
+   "ingested": "-",
+   "description": "",
+   "aliases": []
+  },
+  {
+   "path": "components.json",
+   "type": "file",
+   "kind": "file",
+   "git": "tracked",
+   "files": {
+    "text": 1,
+    "docs": 0,
+    "media": 0,
+    "other": 0
+   },
+   "formats": [
+    ".json 1"
+   ],
+   "status": "unknown",
+   "reader": "Read",
+   "ingested": "-",
+   "description": "",
+   "aliases": []
+  },
+  {
+   "path": "docs",
+   "type": "folder",
+   "kind": "other",
+   "git": "tracked",
+   "files": {
+    "text": 128,
+    "docs": 63,
+    "media": 0,
+    "other": 1
+   },
+   "formats": [
+    ".md 114",
+    ".pdf 63",
+    ".json 9",
+    ".csv 3",
+    "(none) 1"
+   ],
+   "status": "unknown",
+   "reader": "Read; pdftotext -enc UTF-8 FILE -",
+   "ingested": "-",
+   "description": "",
+   "aliases": []
+  },
+  {
+   "path": "eslint.config.mjs",
+   "type": "file",
+   "kind": "file",
+   "git": "tracked",
+   "files": {
+    "text": 1,
+    "docs": 0,
+    "media": 0,
+    "other": 0
+   },
+   "formats": [
+    ".mjs 1"
+   ],
+   "status": "unknown",
+   "reader": "Read",
+   "ingested": "-",
+   "description": "",
+   "aliases": []
+  },
+  {
+   "path": "graft",
+   "type": "folder",
+   "kind": "other",
+   "git": "ignored",
+   "files": {
+    "text": 235,
+    "docs": 0,
+    "media": 0,
+    "other": 0
+   },
+   "formats": [
+    ".md 173",
+    ".json 62"
+   ],
+   "status": "unknown",
+   "reader": "Read",
+   "ingested": "-",
+   "description": "",
+   "aliases": []
+  },
+  {
+   "path": "lib",
+   "type": "folder",
+   "kind": "other",
+   "git": "tracked",
+   "files": {
+    "text": 54,
+    "docs": 0,
+    "media": 0,
+    "other": 0
+   },
+   "formats": [
+    ".ts 54"
+   ],
+   "status": "unknown",
+   "reader": "Read",
+   "ingested": "-",
+   "description": "",
+   "aliases": []
+  },
+  {
+   "path": "linear-export",
+   "type": "folder",
+   "kind": "other",
+   "git": "ignored",
+   "files": {
+    "text": 5,
+    "docs": 0,
+    "media": 0,
+    "other": 0
+   },
+   "formats": [
+    ".md 3",
+    ".json 2"
+   ],
+   "status": "unknown",
+   "reader": "Read",
+   "ingested": "-",
+   "description": "",
+   "aliases": []
+  },
+  {
+   "path": "log.md",
+   "type": "file",
+   "kind": "file",
+   "git": "tracked",
+   "files": {
+    "text": 1,
+    "docs": 0,
+    "media": 0,
+    "other": 0
+   },
+   "formats": [
+    ".md 1"
+   ],
+   "status": "unknown",
+   "reader": "Read",
+   "ingested": "-",
+   "description": "",
+   "aliases": []
+  },
+  {
+   "path": "next-env.d.ts",
+   "type": "file",
+   "kind": "file",
+   "git": "ignored",
+   "files": {
+    "text": 1,
+    "docs": 0,
+    "media": 0,
+    "other": 0
+   },
+   "formats": [
+    ".ts 1"
+   ],
+   "status": "unknown",
+   "reader": "Read",
+   "ingested": "-",
+   "description": "",
+   "aliases": []
+  },
+  {
+   "path": "next.config.ts",
+   "type": "file",
+   "kind": "file",
+   "git": "tracked",
+   "files": {
+    "text": 1,
+    "docs": 0,
+    "media": 0,
+    "other": 0
+   },
+   "formats": [
+    ".ts 1"
+   ],
+   "status": "unknown",
+   "reader": "Read",
+   "ingested": "-",
+   "description": "",
+   "aliases": []
+  },
+  {
+   "path": "out",
+   "type": "folder",
+   "kind": "other",
+   "git": "ignored",
+   "files": {
+    "text": 198,
+    "docs": 0,
+    "media": 8,
+    "other": 13
+   },
+   "formats": [
+    ".txt 111",
+    ".js 56",
+    ".html 24",
+    ".woff2 11",
+    ".png 6"
+   ],
+   "status": "unknown",
+   "reader": "Read",
+   "ingested": "-",
+   "description": "",
+   "aliases": []
+  },
+  {
+   "path": "package-lock.json",
+   "type": "file",
+   "kind": "file",
+   "git": "tracked",
+   "files": {
+    "text": 1,
+    "docs": 0,
+    "media": 0,
+    "other": 0
+   },
+   "formats": [
+    ".json 1"
+   ],
+   "status": "unknown",
+   "reader": "Read",
+   "ingested": "-",
+   "description": "",
+   "aliases": []
+  },
+  {
+   "path": "package.json",
+   "type": "file",
+   "kind": "file",
+   "git": "tracked",
+   "files": {
+    "text": 1,
+    "docs": 0,
+    "media": 0,
+    "other": 0
+   },
+   "formats": [
+    ".json 1"
+   ],
+   "status": "unknown",
+   "reader": "Read",
+   "ingested": "-",
+   "description": "",
+   "aliases": []
+  },
+  {
+   "path": "plans",
+   "type": "folder",
+   "kind": "plan",
+   "git": "tracked",
+   "files": {
+    "text": 5,
+    "docs": 0,
+    "media": 0,
+    "other": 0
+   },
+   "formats": [
+    ".json 4",
+    ".md 1"
+   ],
+   "status": "unknown",
+   "reader": "Read",
+   "ingested": "-",
+   "description": "",
+   "aliases": []
+  },
+  {
+   "path": "plans/map",
+   "type": "folder",
+   "kind": "plan",
+   "git": "tracked",
+   "files": {
+    "text": 3,
+    "docs": 0,
+    "media": 0,
+    "other": 0
+   },
+   "formats": [
+    ".json 2",
+    ".md 1"
+   ],
+   "status": "unknown",
+   "reader": "Read",
+   "ingested": "-",
+   "description": "",
+   "aliases": []
+  },
+  {
+   "path": "postcss.config.mjs",
+   "type": "file",
+   "kind": "file",
+   "git": "tracked",
+   "files": {
+    "text": 1,
+    "docs": 0,
+    "media": 0,
+    "other": 0
+   },
+   "formats": [
+    ".mjs 1"
+   ],
+   "status": "unknown",
+   "reader": "Read",
+   "ingested": "-",
+   "description": "",
+   "aliases": []
+  },
+  {
+   "path": "public",
+   "type": "folder",
+   "kind": "other",
+   "git": "tracked",
+   "files": {
+    "text": 2,
+    "docs": 0,
+    "media": 4,
+    "other": 1
+   },
+   "formats": [
+    ".png 4",
+    ".svg 2",
+    "(none) 1"
+   ],
+   "status": "unknown",
+   "reader": "Read",
+   "ingested": "-",
+   "description": "",
+   "aliases": []
+  },
+  {
+   "path": "scripts",
+   "type": "folder",
+   "kind": "other",
+   "git": "tracked",
+   "files": {
+    "text": 22,
+    "docs": 0,
+    "media": 0,
+    "other": 1
+   },
+   "formats": [
+    ".ts 13",
+    ".py 6",
+    ".mjs 2",
+    "(none) 1",
+    ".json 1"
+   ],
+   "status": "unknown",
+   "reader": "Read",
+   "ingested": "-",
+   "description": "",
+   "aliases": []
+  },
+  {
+   "path": "supabase",
+   "type": "folder",
+   "kind": "other",
+   "git": "tracked",
+   "files": {
+    "text": 32,
+    "docs": 0,
+    "media": 0,
+    "other": 53
+   },
+   "formats": [
+    ".sql 52",
+    ".ts 30",
+    "(none) 1",
+    ".json 1",
+    ".toml 1"
+   ],
+   "status": "unknown",
+   "reader": "Read",
+   "ingested": "-",
+   "description": "",
+   "aliases": []
+  },
+  {
+   "path": "tools",
+   "type": "folder",
+   "kind": "tool",
+   "git": "tracked",
+   "files": {
+    "text": 4,
+    "docs": 0,
+    "media": 0,
+    "other": 1
+   },
+   "formats": [
+    ".py 4",
+    ".7 1"
+   ],
+   "status": "unknown",
+   "reader": "Read",
+   "ingested": "-",
+   "description": "",
+   "aliases": []
+  },
+  {
+   "path": "tsconfig.json",
+   "type": "file",
+   "kind": "file",
+   "git": "tracked",
+   "files": {
+    "text": 1,
+    "docs": 0,
+    "media": 0,
+    "other": 0
+   },
+   "formats": [
+    ".json 1"
+   ],
+   "status": "unknown",
+   "reader": "Read",
+   "ingested": "-",
+   "description": "",
+   "aliases": []
+  },
+  {
+   "path": "tsconfig.tsbuildinfo",
+   "type": "file",
+   "kind": "file",
+   "git": "ignored",
+   "files": {
+    "text": 0,
+    "docs": 0,
+    "media": 0,
+    "other": 1
+   },
+   "formats": [
+    ".tsbuildinfo 1"
+   ],
+   "status": "unknown",
+   "reader": "-",
+   "ingested": "-",
+   "description": "",
+   "aliases": []
+  },
+  {
+   "path": "wrangler.jsonc",
+   "type": "file",
+   "kind": "file",
+   "git": "tracked",
+   "files": {
+    "text": 0,
+    "docs": 0,
+    "media": 0,
+    "other": 1
+   },
+   "formats": [
+    ".jsonc 1"
+   ],
+   "status": "unknown",
+   "reader": "-",
+   "ingested": "-",
+   "description": "",
+   "aliases": []
+  }
+ ],
+ "cards": []
+}

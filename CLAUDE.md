@@ -135,158 +135,25 @@ or `tsc --noEmit` breaks on Deno globals.
 
 ## Gotchas that have bitten
 
-- Supabase `.select()` needs a single string literal; concatenating with `+` collapses the
-  row type to `GenericStringError`.
-- **The API caps every response at 1000 rows** whatever `.limit()` asks for — page with
-  `.range()` until a short page comes back, or a large table (e.g. `player_predictions`)
-  quietly shrinks.
-- Edge Functions called from the browser need CORS preflight (`preflight()` in
-  `_shared/sync.ts`) — curl never exercises the OPTIONS request.
-- `trailingSlash: true` is required or a direct hit on `/team/` 404s.
-- **Cloudflare's setup wizard configures the OpenNext adapter** on seeing `next` in
-  package.json — wrong for this static export (`output: "export"`, plain `npm run build`,
-  `wrangler.jsonc` serves `out/`). Don't let the wizard re-add it.
-- **Cloudflare runtime variables are not build variables.** `NEXT_PUBLIC_*` is baked in at
-  build time; set only as a runtime binding, `createClient` throws `supabaseUrl is
-  required` during prerender.
-- FPL kit images need the size suffix: `shirt_{team_code}-110.png`, GK
-  `shirt_{code}_1-110.png`. Crests: `resources.premierleague.com/premierleague/badges/70/t{team_code}.png`.
-  Region codes aren't all ISO — EN/S1/WA/NI map to flagcdn `gb-eng`/`gb-sct`/`gb-wls`/`gb-nir`.
-- Don't touch refs inside an IIFE in JSX; hoist into a `useMemo` or React lints it.
-- **A page tested only signed-out can hide an RLS policy that only covers `anon`.** Simulate
-  both roles (`set local role …` + `request.jwt.claims` in `execute_sql`), not just the one
-  the feature you're building happens to exercise.
-  For the UI half of that, there is now a dev-only test account — `/signed-in` puts the
-  preview browser into a real session (`.claude/skills/signed-in/`), so "I couldn't see
-  the signed-in state" is no longer a reason a pass covered only one of them.
-- **`router.replace()` in a render body, not an effect, is a real React warning** that only
-  fires on the branch a page redirects *from* — a signed-in-only or signed-out-only test
-  pass never triggers it. Always wrap in `useEffect`.
-- **Filling a budget-constrained squad greedily by raw score is wrong.** It's a knapsack —
-  order the fill by score *per million*, then let swap passes spend the surplus on raw
-  points. A legality floor is not a quality floor.
-- **Bounded searches prune the moves that only pay off in combination.** A beam ranked
-  purely by gain drops a funding leg before its payoff leg exists — carry funders alongside
-  winners (`FUNDER_WIDTH` in `transfer-optimizer.ts`).
-- Verify engine changes by running the real module against live data in a `npx tsx` harness
-  before trusting the UI — both bugs above survived review and were caught that way in
-  minutes. Keep the harness out of the commit.
-- **A prior fitted on a filtered sample answers a different question.** Check what a
-  fitting filter selects *for* — fitting a playing-time prior only on 450+ minute seasons
-  conditions on the very thing being predicted.
-- **A variance needs far more data than a mean.** Estimate spread at the coarsest level
-  that is still meaningful, or it collapses to zero on thin cells and the prior silently
-  overrides real evidence.
-- **An acceptance threshold you invented is not evidence.** Gate on an existing backtest
-  (bias, MAE, Pearson r), not a round number that sounds right.
-- **`manager_season_history.rank_percentage` is FPL's own "top X%" — lower is better.**
-  `lib/manager-profile.ts` flips it to a 0–100 higher-is-better `percentileScore`; don't mix
-  the two conventions in one screen.
-- **`total_players` is a pre-season snapshot, not a field size** — it climbs ~4× before
-  GW1. Nothing consumes it yet; `game_settings.updated_at` is the sample-time record.
-- **Bank is stored cash, not a residual.** `TeamState.bank` is the primitive; total
-  budget is derived (`bank + squadSellValue`). Deriving it the other way — from the
-  frozen at-sync `budget` — charges a *per-player* price move to the team's cash: one
-  player rising £0.2m silently took £0.1m out of Bank and tripped "over budget" on a
-  legal squad. Read it only through `squadBank` (`lib/squad-budget.ts`); `addPlayer`/
-  `removePlayer` are what move it, so `removePlayer` needs the outgoing player's live
-  price to credit `sellPrice`, not what was paid. Drafts saved before the field existed
-  have no bank to recover and keep the old drifting derivation until re-imported.
-- **CSS Grid — and flex rows — stretch every cell to its tallest sibling.** A `grid ...
-  sm:grid-cols-2`-style pairing of independently-expandable/variable-height cards (e.g.
-  `LiveFixtureCard`, `ClubTacticsGrid`) shows dead space (default `stretch`) or ragged bottoms
-  (`items-start`) once one card expands and its row-mate doesn't. Switching to `flex flex-wrap`
-  with a fixed `w-[calc(...)]` basis per card is only half the fix — flex rows default to
-  `align-items: stretch` too, so an expanded card still inflates its still-collapsed row-mate.
-  Add `self-start` on the card itself alongside the `w-[calc(...)]` basis.
-- **A scroll container only works if every ancestor may shrink.** Flex *and* grid
-  items default to `min-width: auto`, which refuses to go below their content — so a
-  child's own `overflow-x-auto` / `max-w-full` never engages and the page scrolls
-  sideways instead. This has now cost two sprints (`SegmentedControl` in a flex row,
-  DSI-138; the career rivals table in a `grid` whose `minmax(0,1fr)` was only on the
-  `lg:` columns, DSI-141). Fix the chain — `min-w-0` on flex items, `minmax(0,…)` on
-  grid tracks at *every* breakpoint — not just the leaf. Verify with
-  `document.body.scrollWidth === window.innerWidth`, not by eye.
-- **graft's patches revert on upgrade — re-apply, don't re-derive.** The code
-  graph in `graft/` is wired via `.mcp.json`, `.claude/settings.json` and
-  `.claude/skills/graft/`. Three local patches keep it working: a
-  `tree-sitter-kotlin` shim (without which the CLI will not start on Windows at
-  all), and two that suppress graft's instruction to close every reply with a
-  "graft saved ~N tokens" tally. `npm i -g` wipes the machine-tier ones, and
-  graft's own `reconcileWiring` rewrites the repo-tier ones from its templates
-  on any version skew — silently. After any `graft upgrade`, run
-  `node ~/.claude/skills/graft-patch/graft-reapply.mjs` (idempotent; `--check`
-  to just report). Full rationale: the `graft-patch` skill. Whether the
-  per-prompt hint hook earns its keep is open in DSI-143.
-- **An unpaged query against the 1000-row cap can look *quiet* rather than broken.** The cap
-  is already listed above, but the failure mode is worth its own line:
-  `loadPriceProgress` fetched ~42,000 ownership samples unpaged and ascending, so it got the
-  *oldest* 1000 — nearly all discarded by its own anchor filter. Every player then had under
-  two samples and read "unknown" or a flat 0%, which is exactly what a quiet transfer market
-  looks like. It survived from Sprint 29 to Sprint 38. When a reading is uniformly null or
-  zero, check the row count before concluding nothing is happening. Page **concurrently**
-  (count first, then fire every page — `lib/player-pool.ts`'s `fetchAll`): serially this was
-  42 round trips and 20+ seconds.
-- **`transfers_in_event` / `transfers_out_event` are per-GAMEWEEK counters FPL zeroes at every
-  deadline.** Never difference a first and last sample across one — that only works when no
-  deadline falls between, which was true for 11% of players. It had Palmer reading "expected
-  to fall, −321%" for three days when the true figure was **+364,022, a net inflow**: the sign
-  inverted, not just the magnitude. No deadline lookup is needed to fix it — the in-counter
-  only increases within a gameweek, so a decrease between consecutive samples *is* a reset
-  (`netTransfersSinceLastPriceChange`, `lib/price-watch.ts`).
-- **FPL's price thresholds are two different mechanisms.** Falls scale steeply with ownership
-  (`3,577 + 31,870` per 1% owned, R²=0.811 over 248 events); rises are flat at ~378,000
-  (R²=0.022 — ownership is irrelevant). Both are now fitted defaults in
-  `thresholdsFor` (`lib/price-watch.ts`), overridable, measured by
-  `scripts/price-window-probe.ts`. The same probe confirmed the window is **since the last
-  price change**, not since the last deadline. A bucket table had suggested rises scaled too;
-  a proper fit said that was noise — don't read a trend off buckets.
-- **A gate on a downstream consequence can be inconclusive while the mechanism is measurable
-  directly.** The scaled threshold's walk-forward gate came back MIXED on ranking/classification
-  and nothing shipped; the probe that regressed firing magnitude on ownership gave R²=0.811 and
-  settled it. When a gate returns MIXED, ask whether the underlying quantity can be measured
-  instead of inferred.
-- **Compare a change against a *fairly tuned* baseline, not the thing you are replacing.** The
-  threshold gate's first run pitted a fitted curve against badly-levelled constants, so a win
-  could not be attributed to the curve's shape rather than its level. Adding a third arm — the
-  best flat constant refit on the same training data — split the F1 gain into "from the level"
-  and "from the shape" and showed rises need only the level while falls need the shape
-  (`scripts/price-threshold-gate.ts`). A better-centred constant is also not automatically a
-  better one: that arm ranked *worse* than legacy at tight budgets.
-- **Crossing the price threshold is ~10% predictive for falls and ~22% for rises**, so the
-  verdict ladder describes *position* (`past`/`close`/`approaching`/`far`), never "tonight".
-  It used to say "Expected to fall tonight" and Palmer wore that for three days. When a
-  measurement says a label is wrong 90% of the time, fixing the label needs no gate.
-- **When a fitted model beats a naive baseline that shares its inputs, check the inputs first.**
-  DSI-54's falls classifier "won" at K=10/20 only because the feature both it and the baseline
-  read was broken; fixing it lifted the baseline more than the model and the gate then failed
-  at every budget.
-- **`cost_change_event` is FPL's *cumulative* change for the gameweek, not a per-night delta.**
-  Labelling a price fall by its sign marks a player already down on the week as falling every
-  night. `player_price_history` is change-on-write, so direction comes from comparing
-  consecutive `price` values.
-- **Scoring rules come from the database too.** `public.scoring_rules` carries FPL's own
-  per-stat, per-position values, season-keyed and synced from bootstrap — don't write a
-  constants table (`lib/fpl-scoring-rules.ts`). Only two quantities FPL publishes nowhere are
-  hardcoded there: the divisors (1 pt per 3 saves, −1 per 2 conceded) and the
-  defensive-contribution thresholds. The thresholds live in **one** place —
-  `DC_THRESHOLD_BY_ELEMENT_TYPE` (`lib/scoring.ts`), measured against live data rather than
-  assumed: DEF 10, MID 12, **FWD 12 — forwards do score it, they just rarely clear it.**
-  That constant mirrors `MODEL_PARAMS.dcThreshold` in the Deno model, which `lib/` cannot
-  import; if they disagree, the model's copy is the truth. Anything derived from these is
-  reconciled against the stored total and any difference is shown as "Unattributed" rather
-  than absorbed.
-- **`behavior: "smooth"` does nothing on a hidden document** — no rAF callbacks, so
-  the scroll is silently dropped and whatever you were scrolling to stays off screen.
-  The preview pane reports `document.hidden === true`, and so does any backgrounded
-  tab. Fall back to `"auto"` when hidden (and when motion is reduced): motion must
-  never be load-bearing for whether a control is reachable.
+Thirty-two, one file each, with an index: `plans-private/Gotchas/index.md` (private, gitignored,
+so absent on a fresh clone). Before a change in an area below, open the matching file. The
+ones that fail *silently*, so nothing warns you:
+
+- **1000-row API cap** (02, 23) — page with `.range()`/`fetchAll`; a uniformly null or zero reading means check the row count first.
+- **`transfers_in/out_event` reset every deadline** (24) — never difference first and last sample; detect the reset.
+- **Bank is stored cash** (19) — read only via `squadBank` (`lib/squad-budget.ts`).
+- **Flex/grid stretch and `min-width: auto`** (20, 21) — `min-w-0` / `minmax(0,…)` at every breakpoint; verify with `document.body.scrollWidth === window.innerWidth`.
+- **Greedy squad fill and pruned beams** (11, 12) — knapsack order by score per £m; carry funders in the beam.
+- **`router.replace()` belongs in an effect** (10), and **test both RLS roles** (09).
+- **Supabase `.select()` needs one string literal** (01); **CORS preflight** for browser-called functions (03).
+- **Cloudflare:** the setup wizard re-adds OpenNext (05); `NEXT_PUBLIC_*` must be a *build* variable (06).
+- **Price and scoring data come from FPL's own fields** (25, 28, 30, 31) — thresholds fitted, labels describe position not timing, `cost_change_event` is cumulative, scoring rules live in the database.
 
 ## Agents
 
 Read-only subagents in `.claude/agents/`. For any multi-step build, run `wiki-retriever`
 (`docs/wiki/`), `history-retriever` (sprints, roadmap, Linear, git) and `code-retriever` (code, via
-graft) **in parallel**, then pass their results and the available skill list to `planner`, and
+graft) and `gotcha-retriever` (`plans-private/Gotchas/`, private) **in parallel**, then pass their results and the available skill list to `planner`, and
 execute its plan in the main session. Subagents cannot start subagents, so the session does the
 orchestration. The planner plans only; it does not invoke skills or edit files.
 

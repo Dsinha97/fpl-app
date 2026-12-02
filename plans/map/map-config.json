@@ -1,0 +1,27 @@
+{
+  "deny_names": [],
+  "deny_prefixes": [
+    "plans-private"
+  ],
+  "deny_fragments": [],
+  "heldout": {
+    "pattern": "",
+    "scopes": []
+  },
+  "allow_ignored_body": [],
+  "no_body_prefixes": [],
+  "no_body_segment_regex": "",
+  "deep_dirs": [
+    "plans",
+    "sources"
+  ],
+  "kinds": {
+    "wiki": "wiki",
+    "sources": "source-frozen",
+    "plans": "plan",
+    "tools": "tool"
+  },
+  "wiki_dir": "docs/wiki",
+  "manifest": "docs/wiki/.manifest.json",
+  "extra_notes": []
+}

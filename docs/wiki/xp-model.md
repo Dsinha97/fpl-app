@@ -20,6 +20,8 @@ sources:
   - sprints/gw8-check-in.md
   - sprints/gw9-check-in.md
   - sprints/gw10-check-in.md
+  - sprints/gw11-check-in.md
+  - sprints/gw12-check-in.md
   - sources/ml-model-audit.md
   - sprints/sprint-43.md
 related:
@@ -31,7 +33,7 @@ related:
   - fpl-api-constraints.md
   - lineup-captain-bench.md
   - cold-start-priors.md
-updated: 2026-11-10
+updated: 2026-11-26
 ---
 # The xP (Expected Points) model
 
@@ -500,6 +502,30 @@ last-5 baseline won both MAE and r in arm A (any-minutes) for the first time, an
   squad-consistency violations, params match) and hold; DSI-219 was closed on this evidence.
 — [sprints/gw10-check-in.md](../sprints/gw10-check-in.md)
 
+### GW11 (2026-11-26)
+
+Fourth archived v1.7.0 row, a routine read with no gate and no change: bias +0.116, MAE 1.331, r 0.445, the weakest
+v1.7.0 week on MAE and r but inside every trigger (|bias| 0.25, MAE 1.40). It was also the highest-scoring week
+(realised 1.405 against 1.289 predicted), so the level held and the week ran hot. Pooled GW8–11 (n=2,679): bias
++0.072, MAE 1.240, r 0.497. Last-5 won both metrics in arm A (it has won MAE in 5 of 6 weeks); the model won both in
+arm B (MAE in all six). Goals and assists were under-predicted in GW10 and GW11, so the DSI-221 over-prediction
+has about halved (pooled goals −0.021, assists −0.012) while clean sheet stays under-predicted (+0.073); the
+decision is still the GW14 re-read, and nothing was tuned. Integrity checks hold, with a rounding-sized excursion
+(outfield minutes 899.7, start sum 10.006) recorded but not traced; stored params were not compared key for key.
+The GW10 write-up's "model r in 3 of 5 weeks" is 4 of 5 by its own tables. — [sprints/gw11-check-in.md](../sprints/gw11-check-in.md)
+
+### GW12 (2026-12-01)
+
+Fifth archived v1.7.0 row, a routine read with no gate and no change: bias +0.032, MAE 1.243, r 0.436, the lowest r
+of the five weeks but inside every trigger. Realised 1.310 against 1.278 predicted, so the level held in a quiet
+week. Pooled GW8–12 (n=3,353): bias +0.064, MAE 1.240, r 0.485. Last-5 won both metrics in arm A (MAE in 6 of 7
+weeks since GW6); the model won both in arm B (MAE in all seven). DSI-221: goals and assists were under-predicted for
+the third week running and the pooled gaps are now near zero (goals −0.007, assists −0.003), so the original
+over-prediction is gone on those terms; clean sheet was over-predicted for the first time (−0.031) and is still
++0.052 pooled. The decision is still the GW14 re-read, and nothing was tuned. Integrity holds, the stored params
+match local `MODEL_PARAMS` on all 24 keys, and GW11's minutes excursion did not recur (the outfield start sum reaches
+9.996, rounding-sized, not traced). — [sprints/gw12-check-in.md](../sprints/gw12-check-in.md)
+
 See also: [cold-start-priors.md](cold-start-priors.md) (what happens for players with thin or no PL
 evidence), [methodology.md](methodology.md) (the "drop, renormalise, disclose" and "verify with a
 harness" rules this model was built under).
@@ -522,5 +548,7 @@ harness" rules this model was built under).
 - [sprints/gw8-check-in.md](../sprints/gw8-check-in.md)
 - [sprints/gw9-check-in.md](../sprints/gw9-check-in.md)
 - [sprints/gw10-check-in.md](../sprints/gw10-check-in.md)
+- [sprints/gw11-check-in.md](../sprints/gw11-check-in.md)
+- [sprints/gw12-check-in.md](../sprints/gw12-check-in.md)
 - [sources/ml-model-audit.md](../sources/ml-model-audit.md)
 - [sprints/sprint-43.md](../sprints/sprint-43.md)

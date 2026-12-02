@@ -6,27 +6,29 @@ description: Plan a build or change before doing it - run the wiki, history and 
 # Plan a build
 
 Subagents cannot start subagents, so this session does the orchestration. The agents live in
-`.claude/agents/`: `wiki-retriever`, `history-retriever`, `code-retriever`, `planner`. All are read-only.
+`.claude/agents/`: `wiki-retriever`, `history-retriever`, `code-retriever`, `gotcha-retriever`, `planner`. All are read-only.
 
 ## 1. Restate the task
 
 One sentence of goal, plus any deadline (a GW deadline, a sprint date). If the goal is unclear, ask
 one short question first. Do not start the agents on a guess.
 
-## 2. Run the three retrievers in parallel
+## 2. Run the four retrievers in parallel
 
-Send all three `Agent` calls in **one message**. Give each the task and a focused question:
+Send all four `Agent` calls in **one message**. Give each the task and a focused question:
 
 - `wiki-retriever`: what the wiki says about the topic, its decisions and gotchas.
 - `history-retriever`: the sprint, roadmap and Linear record. Ask for the issue's gate and status,
   and any owner comments that change the requirement.
 - `code-retriever`: where the code lives, the callers, and whether an implementation already exists.
+- `gotcha-retriever`: which of the recorded gotchas (`plans-private/Gotchas/`) the task could trigger,
+  and the guard each names. Absent on a fresh clone; if the folder is missing it says so.
 
 Do not paste the full retriever outputs into your own reply. Keep them for step 3.
 
 ## 3. Run the planner
 
-Call `planner` with: the task, the three retriever results (verbatim), and the list of skills
+Call `planner` with: the task, the four retriever results (verbatim), and the list of skills
 available in this session (project, user, plugin and system skills, from the skill listing in your
 context). The planner cannot see that listing. If a retriever returned nothing, say so in the
 input; do not fill the gap.
