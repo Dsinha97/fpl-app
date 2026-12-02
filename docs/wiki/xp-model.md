@@ -21,6 +21,7 @@ sources:
   - sprints/gw9-check-in.md
   - sprints/gw10-check-in.md
   - sprints/gw11-check-in.md
+  - sprints/gw12-check-in.md
   - sources/ml-model-audit.md
   - sprints/sprint-43.md
 related:
@@ -513,6 +514,18 @@ decision is still the GW14 re-read, and nothing was tuned. Integrity checks hold
 (outfield minutes 899.7, start sum 10.006) recorded but not traced; stored params were not compared key for key.
 The GW10 write-up's "model r in 3 of 5 weeks" is 4 of 5 by its own tables. — [sprints/gw11-check-in.md](../sprints/gw11-check-in.md)
 
+### GW12 (2026-12-01)
+
+Fifth archived v1.7.0 row, a routine read with no gate and no change: bias +0.032, MAE 1.243, r 0.436, the lowest r
+of the five weeks but inside every trigger. Realised 1.310 against 1.278 predicted, so the level held in a quiet
+week. Pooled GW8–12 (n=3,353): bias +0.064, MAE 1.240, r 0.485. Last-5 won both metrics in arm A (MAE in 6 of 7
+weeks since GW6); the model won both in arm B (MAE in all seven). DSI-221: goals and assists were under-predicted for
+the third week running and the pooled gaps are now near zero (goals −0.007, assists −0.003), so the original
+over-prediction is gone on those terms; clean sheet was over-predicted for the first time (−0.031) and is still
++0.052 pooled. The decision is still the GW14 re-read, and nothing was tuned. Integrity holds, the stored params
+match local `MODEL_PARAMS` on all 24 keys, and GW11's minutes excursion did not recur (the outfield start sum reaches
+9.996, rounding-sized, not traced). — [sprints/gw12-check-in.md](../sprints/gw12-check-in.md)
+
 See also: [cold-start-priors.md](cold-start-priors.md) (what happens for players with thin or no PL
 evidence), [methodology.md](methodology.md) (the "drop, renormalise, disclose" and "verify with a
 harness" rules this model was built under).
@@ -536,5 +549,6 @@ harness" rules this model was built under).
 - [sprints/gw9-check-in.md](../sprints/gw9-check-in.md)
 - [sprints/gw10-check-in.md](../sprints/gw10-check-in.md)
 - [sprints/gw11-check-in.md](../sprints/gw11-check-in.md)
+- [sprints/gw12-check-in.md](../sprints/gw12-check-in.md)
 - [sources/ml-model-audit.md](../sources/ml-model-audit.md)
 - [sprints/sprint-43.md](../sprints/sprint-43.md)
