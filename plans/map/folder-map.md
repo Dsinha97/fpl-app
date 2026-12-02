@@ -43,9 +43,9 @@
 | [app](../../app/) | other (unknown) | tracked | 47 / 0 / 2 / 0 | - | (description needed) |
 | [components](../../components/) | other (unknown) | tracked | 81 / 0 / 0 / 0 | - | (description needed) |
 | [components.json](../../components.json) | file (unknown) | tracked | 1 / 0 / 0 / 0 | - | (description needed) |
-| [docs](../../docs/) | other (unknown) | tracked | 127 / 63 / 0 / 1 | - | (description needed) |
+| [docs](../../docs/) | other (unknown) | tracked | 128 / 63 / 0 / 1 | - | (description needed) |
 | [eslint.config.mjs](../../eslint.config.mjs) | file (unknown) | tracked | 1 / 0 / 0 / 0 | - | (description needed) |
-| [graft](../../graft/) | other (unknown) | ignored | 231 / 0 / 0 / 0 | - | (description needed) |
+| [graft](../../graft/) | other (unknown) | ignored | 235 / 0 / 0 / 0 | - | (description needed) |
 | [lib](../../lib/) | other (unknown) | tracked | 54 / 0 / 0 / 0 | - | (description needed) |
 | [linear-export](../../linear-export/) | other (unknown) | ignored | 5 / 0 / 0 / 0 | - | (description needed) |
 | [log.md](../../log.md) | file (unknown) | tracked | 1 / 0 / 0 / 0 | - | (description needed) |
@@ -54,13 +54,13 @@
 | [out](../../out/) | other (unknown) | ignored | 198 / 0 / 8 / 13 | - | (description needed) |
 | [package-lock.json](../../package-lock.json) | file (unknown) | tracked | 1 / 0 / 0 / 0 | - | (description needed) |
 | [package.json](../../package.json) | file (unknown) | tracked | 1 / 0 / 0 / 0 | - | (description needed) |
-| [plans](../../plans/) | plan (unknown) | tracked | 4 / 0 / 0 / 0 | - | (description needed) |
+| [plans](../../plans/) | plan (unknown) | tracked | 5 / 0 / 0 / 0 | - | (description needed) |
 | [plans/map](../../plans/map/) | plan (unknown) | tracked | 3 / 0 / 0 / 0 | - | (description needed) |
 | [postcss.config.mjs](../../postcss.config.mjs) | file (unknown) | tracked | 1 / 0 / 0 / 0 | - | (description needed) |
 | [public](../../public/) | other (unknown) | tracked | 2 / 0 / 4 / 1 | - | (description needed) |
 | [scripts](../../scripts/) | other (unknown) | tracked | 22 / 0 / 0 / 1 | - | (description needed) |
 | [supabase](../../supabase/) | other (unknown) | tracked | 32 / 0 / 0 / 53 | - | (description needed) |
-| [tools](../../tools/) | tool (unknown) | tracked | 3 / 0 / 0 / 0 | - | (description needed) |
+| [tools](../../tools/) | tool (unknown) | tracked | 4 / 0 / 0 / 1 | - | (description needed) |
 | [tsconfig.json](../../tsconfig.json) | file (unknown) | tracked | 1 / 0 / 0 / 0 | - | (description needed) |
 | [tsconfig.tsbuildinfo](../../tsconfig.tsbuildinfo) | file (unknown) | ignored | 0 / 0 / 0 / 1 | - | (description needed) |
 | [wrangler.jsonc](../../wrangler.jsonc) | file (unknown) | tracked | 0 / 0 / 0 / 1 | - | (description needed) |

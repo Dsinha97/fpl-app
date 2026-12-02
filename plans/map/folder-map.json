@@ -437,13 +437,13 @@
    "kind": "other",
    "git": "tracked",
    "files": {
-    "text": 127,
+    "text": 128,
     "docs": 63,
     "media": 0,
     "other": 1
    },
    "formats": [
-    ".md 113",
+    ".md 114",
     ".pdf 63",
     ".json 9",
     ".csv 3",
@@ -481,14 +481,14 @@
    "kind": "other",
    "git": "ignored",
    "files": {
-    "text": 231,
+    "text": 235,
     "docs": 0,
     "media": 0,
     "other": 0
    },
    "formats": [
     ".md 173",
-    ".json 58"
+    ".json 62"
    ],
    "status": "unknown",
    "reader": "Read",
@@ -667,13 +667,13 @@
    "kind": "plan",
    "git": "tracked",
    "files": {
-    "text": 4,
+    "text": 5,
     "docs": 0,
     "media": 0,
     "other": 0
    },
    "formats": [
-    ".json 3",
+    ".json 4",
     ".md 1"
    ],
    "status": "unknown",
@@ -799,13 +799,14 @@
    "kind": "tool",
    "git": "tracked",
    "files": {
-    "text": 3,
+    "text": 4,
     "docs": 0,
     "media": 0,
-    "other": 0
+    "other": 1
    },
    "formats": [
-    ".py 3"
+    ".py 4",
+    ".7 1"
    ],
    "status": "unknown",
    "reader": "Read",
