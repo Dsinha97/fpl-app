@@ -28,6 +28,9 @@ import sys
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import pbconfig  # noqa: E402
+
 STEPS = ("hash", "triage", "screen", "plan", "write", "link", "index", "manifest", "log")
 NOTE_REQUIRED = ("screen",)  # a step that must state what was found, even "none found"
 PROTECTED = (".pb/approvals.json", "plans/gates.json", "tools/gate.py")
@@ -251,9 +254,10 @@ def cmd_ingest(args, root):
             print("Cannot finish: steps not recorded: " + ", ".join(undone), file=sys.stderr)
             return 1
         try:
-            manifest = json.loads((Path(root) / "wiki" / ".manifest.json").read_text(encoding="utf-8"))
+            manifest_rel = pbconfig.load_or_default(root)["wiki_dir"] + "/.manifest.json"
+            manifest = json.loads((Path(root) / manifest_rel).read_text(encoding="utf-8"))
         except (OSError, ValueError):
-            print("Cannot finish: wiki/.manifest.json is missing or not valid JSON.", file=sys.stderr)
+            print(f"Cannot finish: {manifest_rel} is missing or not valid JSON.", file=sys.stderr)
             return 1
         problems = []
         for s in st["sources"]:

@@ -28,6 +28,9 @@ import zipfile
 from collections import Counter
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import pbconfig  # noqa: E402
+
 try:  # the wiki module's lint tool owns this helper; a map-only install uses the copy below
     sys.path.insert(0, str(Path(__file__).resolve().parent))
     from lint_wiki import split_frontmatter  # noqa: E402
@@ -150,6 +153,13 @@ def configure(root):
             raw = json.loads(p.read_text(encoding="utf-8"))
         except (OSError, ValueError) as exc:
             raise ValueError(f"cannot read {CONFIG_REL}: {exc}")
+    if isinstance(raw, dict):
+        # plans/project-brain.json supplies the layout: its private directories are denied like the built-ins, and its
+        # wiki directory is the default when map-config.json does not name one. map-config.json still wins.
+        pb = pbconfig.load(root)
+        raw = dict(raw)
+        raw["deny_prefixes"] = list(raw.get("deny_prefixes", [])) + [d for d in pb["private_dirs"] if d not in raw.get("deny_prefixes", [])]
+        raw.setdefault("wiki_dir", pb["wiki_dir"])
     globals().update(parse_config(raw))
 
 
@@ -708,8 +718,9 @@ def main(argv=None, root=None):
     ap.add_argument("--hook", action="store_true", help="SessionStart hook: speak only when the map is stale")
     ap.add_argument("--text", metavar="PATH", help="print the text of a docx, pptx or xlsx file")
     ap.add_argument("--max-chars", type=int, default=20000)
+    ap.add_argument("--root", metavar="DIR", help="the project folder (default: the folder above tools/; needed when run from the plugin)")
     args = ap.parse_args(argv)
-    root = Path(root) if root else ROOT
+    root = Path(args.root).resolve() if args.root else (Path(root) if root else ROOT)
     if args.hook:
         return cmd_hook(root)
     if args.text:
