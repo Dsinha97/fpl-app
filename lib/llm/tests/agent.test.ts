@@ -107,14 +107,99 @@ test("an aborted signal stops before the next tool runs", async () => {
   assert.equal(ran, false);
 });
 
-test("a very large tool result is cut and says how much was omitted", async () => {
+test("a very large tool result is cut but stays valid JSON that says it was cut", async () => {
   const big = tool("big", async () => ({ s: "x".repeat(20_000) }));
   const { chat } = scripted([call("big"), say("ok")]);
   const out = await runAgent({ cfg, history: userQ, env, chat, tools: [big] });
   const tm = out[1];
   const content = tm.role === "tool" ? tm.results[0].content : "";
-  assert.match(content, /\[truncated: \d+ characters omitted\]$/);
-  assert.ok(content.length < 14_100);
+  const parsed = JSON.parse(content) as { truncated: boolean; original_characters: number; partial: string };
+  assert.equal(parsed.truncated, true);
+  assert.ok(parsed.original_characters > 20_000);
+  assert.ok(parsed.partial.length < 14_000);
+});
+
+test("arguments that were not valid JSON are refused, not run on defaults", async () => {
+  let ran = false;
+  const t = tool("t", async () => {
+    ran = true;
+    return {};
+  });
+  const bad: ChatTurn = { text: "", toolCalls: [{ id: "x", name: "t", args: {}, argsError: "The arguments were not valid JSON." }] };
+  const { chat } = scripted([bad, say("ok")]);
+  const out = await runAgent({ cfg, history: userQ, env, chat, tools: [t] });
+  assert.equal(ran, false);
+  const tm = out[1];
+  assert.ok(tm.role === "tool" && tm.results[0].isError);
+  assert.match(tm.role === "tool" ? tm.results[0].content : "", /not valid JSON/);
+});
+
+test("arguments that break the tool's schema come back as an error the model can fix", async () => {
+  let ran = false;
+  const strict: ToolDef = {
+    name: "strict",
+    description: "d",
+    parameters: { type: "object", properties: { days: { type: "integer" } }, required: ["days"], additionalProperties: false },
+    run: async () => {
+      ran = true;
+      return {};
+    },
+  };
+  const { chat } = scripted([call("strict", { days: "soon", extra: 1 }), say("ok")]);
+  const out = await runAgent({ cfg, history: userQ, env, chat, tools: [strict] });
+  assert.equal(ran, false);
+  const content = out[1].role === "tool" ? out[1].results[0].content : "";
+  assert.match(content, /days must be an integer/);
+  assert.match(content, /extra is not a parameter/);
+});
+
+test("a tool call cut off by the output limit is not run", async () => {
+  let ran = false;
+  const t = tool("t", async () => {
+    ran = true;
+    return {};
+  });
+  const cut: ChatTurn = { text: "", toolCalls: [{ id: "x", name: "t", args: {} }], truncated: true };
+  const { chat } = scripted([cut]);
+  await assert.rejects(
+    runAgent({ cfg, history: userQ, env, chat, tools: [t] }),
+    (e: unknown) => e instanceof ProviderError && /ran out of output space/.test(e.message),
+  );
+  assert.equal(ran, false);
+});
+
+test("an answer cut off by the output limit is kept and flagged", async () => {
+  const events: AgentEvent[] = [];
+  const cut: ChatTurn = { text: "The plan is", toolCalls: [], truncated: true };
+  const { chat } = scripted([cut]);
+  const out = await runAgent({ cfg, history: userQ, env, chat, tools: [echo], onEvent: (e) => events.push(e) });
+  assert.equal(out.length, 1);
+  const check = events.find((e) => e.type === "check");
+  assert.ok(check && check.type === "check" && check.findings.some((f) => f.kind === "truncated"));
+});
+
+test("an empty closing answer after the step cap is an error", async () => {
+  const { chat } = scripted([call("echo", {}, "a"), call("echo", {}, "b"), call("echo", {}, "c"), call("echo", {}, "d"), call("echo", {}, "e"), call("echo", {}, "f"), say("")]);
+  await assert.rejects(runAgent({ cfg, history: userQ, env, chat, tools: [echo] }), (e: unknown) => e instanceof ProviderError && e.kind === "server");
+});
+
+test("earlier turns reach the model without their raw tool output; the current turn keeps it", async () => {
+  const big = JSON.stringify({ players: "p".repeat(1000) });
+  const old: ChatMessage[] = [
+    { role: "user", text: "first question" },
+    { role: "assistant", text: "", toolCalls: [{ id: "o1", name: "get_squad", args: {} }] },
+    { role: "tool", results: [{ id: "o1", name: "get_squad", content: big }] },
+    { role: "assistant", text: "first answer" },
+    { role: "user", text: "second question" },
+  ];
+  const { chat, seen } = scripted([call("echo", { x: 1 }), say("done")]);
+  await runAgent({ cfg, history: old, env, chat, tools: [echo] });
+  const oldTool = seen[0].messages[2];
+  assert.ok(oldTool.role === "tool" && /dropped to save space/.test(oldTool.results[0].content));
+  assert.ok(oldTool.role === "tool" && !oldTool.results[0].content.includes("pppp"));
+  // The result produced this turn is sent back whole on the next step.
+  const fresh = seen[1].messages[seen[1].messages.length - 1];
+  assert.ok(fresh.role === "tool" && fresh.results[0].content === JSON.stringify({ said: 1 }));
 });
 
 test("the grounding record is shared by tools within a turn and fresh for the next turn", async () => {

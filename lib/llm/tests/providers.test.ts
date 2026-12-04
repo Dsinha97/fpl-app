@@ -3,8 +3,11 @@
 
 import { test, afterEach } from "node:test";
 import assert from "node:assert/strict";
-import { chatTurn, guessProvider, listModels, presetFor } from "../providers";
+import { chatTurn, guessProvider, listModels, presetFor, retryPolicy } from "../providers";
 import { ProviderError, type ChatMessage, type ProviderConfig, type ToolSpec } from "../types";
+
+// No test should really wait out a retry delay; the retry tests below record the waits instead.
+retryPolicy.sleep = async () => {};
 
 const realFetch = globalThis.fetch;
 afterEach(() => {
@@ -64,7 +67,7 @@ test("anthropic: request carries the key header, tool schema and mapped thread",
   assert.equal(s.url, "https://api.anthropic.com/v1/messages");
   assert.equal(s.headers["x-api-key"], "sk-ant-x");
   assert.equal(s.headers["anthropic-dangerous-direct-browser-access"], "true");
-  assert.equal(s.body?.system, "SYS");
+  assert.equal((s.body?.system as { text: string }[])[0].text, "SYS");
   const tools = s.body?.tools as { name: string; input_schema: unknown }[];
   assert.deepEqual(tools[0].input_schema, TOOLS[0].parameters);
   const msgs = s.body?.messages as { role: string; content: unknown }[];
@@ -125,7 +128,134 @@ test("openai: tool arguments arrive as a JSON string and are parsed; bad JSON be
   );
   const turn = await chatTurn(openai, "s", [{ role: "user", text: "hi" }], TOOLS);
   assert.deepEqual(turn.toolCalls.map((c) => c.args), [{ n: 3 }, {}]);
+  assert.equal(turn.toolCalls[0].argsError, undefined);
+  assert.match(turn.toolCalls[1].argsError ?? "", /not valid JSON/);
   assert.equal(turn.text, "");
+});
+
+test("openai: empty arguments mean no arguments, not an error", async () => {
+  stubFetch(() => ok({ choices: [{ message: { content: null, tool_calls: [{ id: "a", function: { name: "t", arguments: "" } }] } }] }));
+  const turn = await chatTurn(openai, "s", [{ role: "user", text: "hi" }], TOOLS);
+  assert.deepEqual(turn.toolCalls[0].args, {});
+  assert.equal(turn.toolCalls[0].argsError, undefined);
+});
+
+// ------------------------------------------------------- finish reason, caching
+
+test("finish reasons that mean 'ran out of output' set truncated on every provider", async () => {
+  stubFetch(() => ok({ content: [{ type: "text", text: "cut" }], stop_reason: "max_tokens" }));
+  assert.equal((await chatTurn(anthropic, "s", [{ role: "user", text: "q" }], [])).truncated, true);
+  stubFetch(() => ok({ choices: [{ finish_reason: "length", message: { content: "cut" } }] }));
+  assert.equal((await chatTurn(openai, "s", [{ role: "user", text: "q" }], [])).truncated, true);
+  stubFetch(() => ok({ candidates: [{ finishReason: "MAX_TOKENS", content: { parts: [{ text: "cut" }] } }] }));
+  assert.equal((await chatTurn(gemini, "s", [{ role: "user", text: "q" }], [])).truncated, true);
+});
+
+test("a normal finish is not truncated", async () => {
+  stubFetch(() => ok({ content: [{ type: "text", text: "ok" }], stop_reason: "end_turn" }));
+  assert.equal((await chatTurn(anthropic, "s", [{ role: "user", text: "q" }], [])).truncated, false);
+  stubFetch(() => ok({ choices: [{ finish_reason: "stop", message: { content: "ok" } }] }));
+  assert.equal((await chatTurn(openai, "s", [{ role: "user", text: "q" }], [])).truncated, false);
+});
+
+test("anthropic: the system prompt and the last tool are marked cacheable", async () => {
+  const sent = stubFetch(() => ok({ content: [{ type: "text", text: "ok" }] }));
+  const two: ToolSpec[] = [TOOLS[0], { ...TOOLS[0], name: "u" }];
+  await chatTurn(anthropic, "SYS", [{ role: "user", text: "q" }], two);
+  const body = sent[0].body as { system: { text: string; cache_control?: unknown }[]; tools: { name: string; cache_control?: unknown }[] };
+  assert.equal(body.system[0].text, "SYS");
+  assert.deepEqual(body.system[0].cache_control, { type: "ephemeral" });
+  assert.equal(body.tools[0].cache_control, undefined);
+  assert.deepEqual(body.tools[1].cache_control, { type: "ephemeral" });
+});
+
+test("anthropic: a call with no tools still sends cleanly", async () => {
+  const sent = stubFetch(() => ok({ content: [{ type: "text", text: "ok" }] }));
+  await chatTurn(anthropic, "SYS", [{ role: "user", text: "q" }], []);
+  assert.deepEqual(sent[0].body?.tools, []);
+});
+
+// ------------------------------------------------------------------ retries
+
+function fastRetries() {
+  const saved = { ...retryPolicy };
+  const waits: number[] = [];
+  retryPolicy.sleep = async (ms: number) => {
+    waits.push(ms);
+  };
+  return {
+    waits,
+    restore: () => Object.assign(retryPolicy, saved),
+  };
+}
+
+test("retries: a 429 then success returns the answer after one wait", async () => {
+  const r = fastRetries();
+  try {
+    let n = 0;
+    const sent = stubFetch(() => (n++ === 0 ? status(429) : ok({ choices: [{ message: { content: "ok" } }] })));
+    const turn = await chatTurn(openai, "s", [{ role: "user", text: "q" }], []);
+    assert.equal(turn.text, "ok");
+    assert.equal(sent.length, 2);
+    assert.deepEqual(r.waits, [1000]);
+  } finally {
+    r.restore();
+  }
+});
+
+test("retries: a 503 is retried twice with growing waits, then reported", async () => {
+  const r = fastRetries();
+  try {
+    const sent = stubFetch(() => status(503));
+    await assert.rejects(chatTurn(openai, "s", [{ role: "user", text: "q" }], []), (e: unknown) => e instanceof ProviderError && e.kind === "server" && e.status === 503);
+    assert.equal(sent.length, 3);
+    assert.deepEqual(r.waits, [1000, 2000]);
+  } finally {
+    r.restore();
+  }
+});
+
+test("retries: Retry-After is honoured, up to the cap", async () => {
+  const r = fastRetries();
+  try {
+    let n = 0;
+    stubFetch(() =>
+      n++ < 2 ? new Response("{}", { status: 429, headers: { "retry-after": n === 1 ? "3" : "60" } }) : ok({ choices: [{ message: { content: "ok" } }] }),
+    );
+    await chatTurn(openai, "s", [{ role: "user", text: "q" }], []);
+    assert.deepEqual(r.waits, [3000, 8000]);
+  } finally {
+    r.restore();
+  }
+});
+
+test("retries: auth, credit, bad request and network failures are not retried", async () => {
+  const r = fastRetries();
+  try {
+    for (const reply of [() => status(401), () => status(402), () => status(400, { error: { message: "bad" } }), () => new TypeError("failed to fetch")]) {
+      const sent = stubFetch(reply);
+      await assert.rejects(chatTurn(openai, "s", [{ role: "user", text: "q" }], []));
+      assert.equal(sent.length, 1);
+    }
+    assert.deepEqual(r.waits, []);
+  } finally {
+    r.restore();
+  }
+});
+
+test("retries: a stop pressed during the wait ends the call as aborted", async () => {
+  const r = fastRetries();
+  try {
+    const ctl = new AbortController();
+    retryPolicy.sleep = async () => ctl.abort();
+    stubFetch(() => status(429));
+    await assert.rejects(
+      chatTurn(openai, "s", [{ role: "user", text: "q" }], [], ctl.signal),
+      (e: unknown) => e instanceof ProviderError && e.kind === "aborted",
+    );
+  } finally {
+    r.restore();
+  }
 });
 
 test("openai-compatible: no key means no Authorization header, and the base URL is used", async () => {

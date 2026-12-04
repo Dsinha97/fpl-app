@@ -16,6 +16,8 @@ export interface ToolCall {
   id: string;
   name: string;
   args: Record<string, unknown>;
+  /** Set when the provider sent arguments that were not valid JSON. The call is answered with an error, not run. */
+  argsError?: string;
 }
 
 export interface ToolResult {
@@ -47,6 +49,8 @@ export interface ChatTurn {
   text: string;
   toolCalls: ToolCall[];
   raw?: unknown;
+  /** The provider stopped because it reached its output limit, so the text or the tool call may be cut off. */
+  truncated?: boolean;
 }
 
 export type ProviderErrorKind = "auth" | "rate" | "credit" | "network" | "local-blocked" | "aborted" | "server";
@@ -56,6 +60,8 @@ export class ProviderError extends Error {
     readonly kind: ProviderErrorKind,
     message: string,
     readonly status?: number,
+    /** From a Retry-After header, in milliseconds, when the provider sent one. */
+    readonly retryAfterMs?: number,
   ) {
     super(message);
     this.name = "ProviderError";

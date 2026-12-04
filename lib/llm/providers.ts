@@ -117,7 +117,48 @@ function baseOf(cfg: Pick<ProviderConfig, "kind" | "baseUrl">): string {
   }
 }
 
+/**
+ * Retries for a busy provider: a 429 (rate) or a 5xx. Not for auth, credit, a bad
+ * request, or a network failure (usually a blocked origin, which a retry cannot fix).
+ * Mutable so tests can set the delay to zero.
+ */
+export const retryPolicy = {
+  retries: 2,
+  baseMs: 1000,
+  maxMs: 8000,
+  sleep: (ms: number, signal?: AbortSignal) =>
+    new Promise<void>((resolve) => {
+      const t = setTimeout(resolve, ms);
+      signal?.addEventListener(
+        "abort",
+        () => {
+          clearTimeout(t);
+          resolve();
+        },
+        { once: true },
+      );
+    }),
+};
+
 async function request(
+  cfg: Pick<ProviderConfig, "kind" | "baseUrl">,
+  url: string,
+  init: RequestInit,
+): Promise<unknown> {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await requestOnce(cfg, url, init);
+    } catch (err) {
+      const busy = err instanceof ProviderError && (err.kind === "rate" || (err.kind === "server" && (err.status ?? 0) >= 500));
+      if (!busy || attempt >= retryPolicy.retries || init.signal?.aborted) throw err;
+      const wait = Math.min(retryPolicy.maxMs, err.retryAfterMs ?? retryPolicy.baseMs * 2 ** attempt);
+      await retryPolicy.sleep(wait, init.signal ?? undefined);
+      if (init.signal?.aborted) throw new ProviderError("aborted", "Stopped.");
+    }
+  }
+}
+
+async function requestOnce(
   cfg: Pick<ProviderConfig, "kind" | "baseUrl">,
   url: string,
   init: RequestInit,
@@ -163,10 +204,12 @@ async function request(
   if (res.status === 402 || lower.includes("credit") || lower.includes("quota") || lower.includes("billing")) {
     throw new ProviderError("credit", `The provider says this key is out of credit or quota.${detail ? ` (${detail})` : ""}`, res.status);
   }
+  const retryAfter = Number(res.headers.get("retry-after"));
+  const retryAfterMs = Number.isFinite(retryAfter) && retryAfter > 0 ? retryAfter * 1000 : undefined;
   if (res.status === 429) {
-    throw new ProviderError("rate", "The provider is rate limiting this key. Wait a moment and try again.", res.status);
+    throw new ProviderError("rate", "The provider is rate limiting this key. Wait a moment and try again.", res.status, retryAfterMs);
   }
-  throw new ProviderError("server", `The provider returned ${res.status}.${detail ? ` ${detail}` : ""}`, res.status);
+  throw new ProviderError("server", `The provider returned ${res.status}.${detail ? ` ${detail}` : ""}`, res.status, retryAfterMs);
 }
 
 // ------------------------------------------------------------------ models
@@ -231,6 +274,21 @@ const parseArgs = (s: unknown): Record<string, unknown> => {
   }
 };
 
+/** Like parseArgs, but says so when the model sent text that is not a JSON object, so the call can be refused. */
+function parseArgsStrict(s: unknown): { args: Record<string, unknown>; error?: string } {
+  if (s && typeof s === "object") return { args: s as Record<string, unknown> };
+  const str = String(s ?? "").trim();
+  if (!str) return { args: {} };
+  try {
+    const v = JSON.parse(str);
+    return v && typeof v === "object" && !Array.isArray(v)
+      ? { args: v as Record<string, unknown> }
+      : { args: {}, error: "The arguments must be a JSON object." };
+  } catch {
+    return { args: {}, error: "The arguments were not valid JSON." };
+  }
+}
+
 // ---- Anthropic
 
 const anthropicHeaders = (key: string) => ({
@@ -274,11 +332,21 @@ async function anthropicTurn(
     body: JSON.stringify({
       model: cfg.model,
       max_tokens: 4096,
-      system,
+      // The system prompt and tool list are identical on every call of every turn, so mark them
+      // cacheable: the provider reads them back at a fraction of the cost and latency.
+      system: [{ type: "text", text: system, cache_control: { type: "ephemeral" } }],
       messages: wire,
-      tools: tools.map((t) => ({ name: t.name, description: t.description, input_schema: t.parameters })),
+      tools: tools.map((t, i) => ({
+        name: t.name,
+        description: t.description,
+        input_schema: t.parameters,
+        ...(i === tools.length - 1 ? { cache_control: { type: "ephemeral" } } : {}),
+      })),
     }),
-  })) as { content: { type: string; text?: string; id?: string; name?: string; input?: unknown }[] };
+  })) as {
+    content: { type: string; text?: string; id?: string; name?: string; input?: unknown }[];
+    stop_reason?: string;
+  };
 
   return {
     text: data.content
@@ -289,6 +357,7 @@ async function anthropicTurn(
     toolCalls: data.content
       .filter((b) => b.type === "tool_use")
       .map((b) => ({ id: b.id as string, name: b.name as string, args: parseArgs(b.input) })),
+    truncated: data.stop_reason === "max_tokens",
   };
 }
 
@@ -342,6 +411,7 @@ async function openaiTurn(
     }),
   })) as {
     choices: {
+      finish_reason?: string | null;
       message: {
         content: string | null;
         tool_calls?: { id: string; function: { name: string; arguments: string } }[];
@@ -351,12 +421,11 @@ async function openaiTurn(
 
   const msg = data.choices[0]?.message;
   if (!msg) throw new ProviderError("server", "The provider returned no answer.");
-  const toolCalls: ToolCall[] = (msg.tool_calls ?? []).map((c) => ({
-    id: c.id,
-    name: c.function.name,
-    args: parseArgs(c.function.arguments),
-  }));
-  return { text: (msg.content ?? "").trim(), toolCalls };
+  const toolCalls: ToolCall[] = (msg.tool_calls ?? []).map((c) => {
+    const parsed = parseArgsStrict(c.function.arguments);
+    return { id: c.id, name: c.function.name, args: parsed.args, ...(parsed.error ? { argsError: parsed.error } : {}) };
+  });
+  return { text: (msg.content ?? "").trim(), toolCalls, truncated: data.choices[0]?.finish_reason === "length" };
 }
 
 // ---- Gemini
@@ -420,7 +489,10 @@ async function geminiTurn(
       ],
     }),
   })) as {
-    candidates?: { content?: { parts?: { text?: string; thought?: boolean; functionCall?: { name: string; args?: unknown } }[] } }[];
+    candidates?: {
+      finishReason?: string;
+      content?: { parts?: { text?: string; thought?: boolean; functionCall?: { name: string; args?: unknown } }[] };
+    }[];
   };
 
   const parts = data.candidates?.[0]?.content?.parts ?? [];
@@ -437,6 +509,7 @@ async function geminiTurn(
       .filter((p) => p.functionCall)
       .map((p) => ({ id: `call_${turnId}_${n++}`, name: p.functionCall!.name, args: parseArgs(p.functionCall!.args) })),
     raw: parts,
+    truncated: data.candidates?.[0]?.finishReason === "MAX_TOKENS",
   };
 }
 

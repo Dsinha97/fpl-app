@@ -4,7 +4,7 @@
 // findings to the UI, and the golden tests (tests/golden.test.ts) pin the
 // behaviour on fixed transcripts.
 
-export type FindingKind = "ungrounded-number" | "bare-net" | "chip-line-unnamed" | "no-tools";
+export type FindingKind = "ungrounded-number" | "bare-net" | "chip-line-unnamed" | "no-tools" | "truncated";
 
 export interface Finding {
   kind: FindingKind;

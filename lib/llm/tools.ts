@@ -14,6 +14,7 @@ import {
 } from "../chip-plan";
 import { runChipEngine } from "../chips";
 import { describe, specFromArgs } from "./actions";
+import { cleanFeedText, FEED_TEXT_NOTE } from "./untrusted";
 import { checkProposal, recordChips, recordPlan, recordSquad, type Grounding } from "./grounding";
 import type { EngineContext } from "../engine-context";
 import { confidentEntities, dedupeByUrl, type NewsRow } from "../news-feed";
@@ -389,22 +390,26 @@ const getNews: ToolDef = {
       })
       .filter((x) => x.players.length > 0)
       .slice(0, limit)
-      .map(({ row, players }) => ({
-        title: row.title,
-        source: row.source_name,
-        published_at: row.published_at,
-        published_date_is_estimated: row.published_estimated,
-        url: row.url,
-        excerpt: row.excerpt ? row.excerpt.slice(0, 300) : null,
-        players,
-      }));
+      .map(({ row, players }) => {
+        const title = cleanFeedText(row.title, 200);
+        const excerpt = row.excerpt ? cleanFeedText(row.excerpt, 300) : null;
+        return {
+          title: title.text,
+          source: row.source_name,
+          published_at: row.published_at,
+          published_date_is_estimated: row.published_estimated,
+          url: row.url,
+          excerpt: excerpt?.text ?? null,
+          players,
+          ...(title.flagged || excerpt?.flagged ? { text_removed: true } : {}),
+        };
+      });
 
     return {
       period_days: days,
       names_not_found: [...unmatched],
       items,
-      note:
-        "App feed only: headlines and short excerpts from six RSS sources, not article text. Links to a player are included only where the match confidence is 0.85 or higher. An empty list means nothing was matched, not that nothing happened.",
+      note: `App feed only: headlines and short excerpts from six RSS sources, not article text. Links to a player are included only where the match confidence is 0.85 or higher. An empty list means nothing was matched, not that nothing happened. ${FEED_TEXT_NOTE}`,
     };
   },
 };
@@ -458,18 +463,22 @@ const searchNews: ToolDef = {
     for (const r of ctx.rowById.values()) nameByCode.set(r.code, r.web_name);
 
     return {
-      items: (body.items ?? []).map((i) => ({
-        title: i.title,
-        source: i.source,
-        published_at: i.published_at,
-        published_date_is_estimated: i.published_estimated,
-        url: i.url,
-        excerpt: i.excerpt,
-        similarity: i.similarity,
-        players: i.player_codes.map((c) => nameByCode.get(c)).filter((n): n is string => Boolean(n)),
-      })),
-      note:
-        "Ranked by meaning from headlines and short excerpts only. Similarity is not a probability: judge by the text. Player links are only those the app is at least 85% sure of; an empty list means nothing matched, not that nothing happened.",
+      items: (body.items ?? []).map((i) => {
+        const title = cleanFeedText(i.title, 200);
+        const excerpt = i.excerpt ? cleanFeedText(i.excerpt, 300) : null;
+        return {
+          title: title.text,
+          source: i.source,
+          published_at: i.published_at,
+          published_date_is_estimated: i.published_estimated,
+          url: i.url,
+          excerpt: excerpt?.text ?? null,
+          similarity: i.similarity,
+          players: i.player_codes.map((c) => nameByCode.get(c)).filter((n): n is string => Boolean(n)),
+          ...(title.flagged || excerpt?.flagged ? { text_removed: true } : {}),
+        };
+      }),
+      note: `Ranked by meaning from headlines and short excerpts only. Similarity is not a probability: judge by the text. Player links are only those the app is at least 85% sure of; an empty list means nothing matched, not that nothing happened. ${FEED_TEXT_NOTE}`,
     };
   },
 };

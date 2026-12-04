@@ -1,7 +1,110 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { trimHistory } from "../store";
+import { compactHistory, loadHistory, saveHistory, trimHistory } from "../store";
 import type { ChatMessage } from "../types";
+
+const BIG = JSON.stringify({ players: "p".repeat(2000) });
+const turnWith = (n: number, tool = "get_squad", content = BIG): ChatMessage[] => [
+  { role: "user", text: `q${n}` },
+  { role: "assistant", text: "", toolCalls: [{ id: `c${n}`, name: tool, args: {} }] },
+  { role: "tool", results: [{ id: `c${n}`, name: tool, content }] },
+  { role: "assistant", text: `a${n}` },
+];
+
+test("compactHistory stubs earlier turns' big results and keeps the latest turn whole", () => {
+  const out = compactHistory([...turnWith(1), ...turnWith(2)]);
+  const first = out[2];
+  const second = out[6];
+  assert.ok(first.role === "tool" && /dropped to save space/.test(first.results[0].content));
+  assert.ok(first.role === "tool" && first.results[0].content.length < 300);
+  assert.ok(second.role === "tool" && second.results[0].content === BIG);
+});
+
+test("compactHistory keeps propose_action results, small results and every question and answer", () => {
+  const msgs = [...turnWith(1, "propose_action", BIG), ...turnWith(2, "get_news", '{"items":[]}'), ...turnWith(3)];
+  const out = compactHistory(msgs);
+  assert.ok(out[2].role === "tool" && out[2].results[0].content === BIG);
+  assert.ok(out[6].role === "tool" && out[6].results[0].content === '{"items":[]}');
+  assert.deepEqual(
+    out.filter((m) => m.role !== "tool"),
+    msgs.filter((m) => m.role !== "tool"),
+  );
+});
+
+test("compactHistory keeps the call ids and the error flag, so the thread stays valid", () => {
+  const msgs: ChatMessage[] = [
+    { role: "user", text: "q1" },
+    { role: "tool", results: [{ id: "x", name: "plan_transfers", content: BIG, isError: true }] },
+    { role: "user", text: "q2" },
+  ];
+  const r = compactHistory(msgs)[1];
+  assert.ok(r.role === "tool" && r.results[0].id === "x" && r.results[0].isError === true);
+});
+
+test("compactHistory with keepLast 0 stubs everything and does not touch the input", () => {
+  const msgs = turnWith(1);
+  const before = JSON.stringify(msgs);
+  const out = compactHistory(msgs, 0);
+  assert.ok(out[2].role === "tool" && /dropped/.test(out[2].results[0].content));
+  assert.equal(JSON.stringify(msgs), before);
+});
+
+// ---------------------------------------------------------- saveHistory quota
+
+class FakeStorage {
+  data = new Map<string, string>();
+  /** Writes longer than this throw, as a full browser quota does. */
+  limit = Infinity;
+  setItem(k: string, v: string) {
+    if (v.length > this.limit) throw new DOMException("full", "QuotaExceededError");
+    this.data.set(k, v);
+  }
+  getItem(k: string) {
+    return this.data.get(k) ?? null;
+  }
+  removeItem(k: string) {
+    this.data.delete(k);
+  }
+}
+
+function withStorage(limit: number, fn: (s: FakeStorage) => void) {
+  const real = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
+  const fake = new FakeStorage();
+  fake.limit = limit;
+  Object.defineProperty(globalThis, "localStorage", { value: fake, configurable: true });
+  try {
+    fn(fake);
+  } finally {
+    if (real) Object.defineProperty(globalThis, "localStorage", real);
+    else delete (globalThis as { localStorage?: unknown }).localStorage;
+  }
+}
+
+test("saveHistory stores a compacted thread and says so", () => {
+  withStorage(Infinity, () => {
+    const msgs = [...turnWith(1), ...turnWith(2)];
+    assert.equal(saveHistory(msgs), true);
+    const back = loadHistory();
+    assert.ok(back[2].role === "tool" && /dropped/.test(back[2].results[0].content));
+    assert.ok(back[6].role === "tool" && back[6].results[0].content === BIG);
+  });
+});
+
+test("saveHistory falls back to dropping the latest turn's raw results when storage is tight", () => {
+  const msgs = [...turnWith(1), ...turnWith(2)];
+  const tight = JSON.stringify(compactHistory(msgs, 1)).length - 100;
+  withStorage(tight, () => {
+    assert.equal(saveHistory(msgs), true);
+    const back = loadHistory();
+    assert.ok(back[6].role === "tool" && /dropped/.test(back[6].results[0].content));
+  });
+});
+
+test("saveHistory returns false when even the smallest form does not fit", () => {
+  withStorage(10, () => {
+    assert.equal(saveHistory(turnWith(1)), false);
+  });
+});
 
 const u = (n: number): ChatMessage => ({ role: "user", text: `q${n}` });
 const a = (n: number): ChatMessage => ({ role: "assistant", text: `a${n}` });

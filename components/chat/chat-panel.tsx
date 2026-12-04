@@ -29,6 +29,8 @@ const FALLBACK_STARTERS = [
   { text: "What chips should I play and when?", reason: "Values each chip over the rest of the season" },
 ];
 
+const SAVE_FAILED = "This chat could not be saved in your browser (storage is full or blocked), so it will be gone if you reload the page.";
+
 const TOOL_LABEL: Record<string, string> = {
   get_squad: "Read your squad",
   plan_transfers: "Planned transfers",
@@ -53,6 +55,7 @@ export function ChatPanel({ team, onTeamChange }: { team: TeamState | null; onTe
   const [live, setLive] = useState<{ call: ToolCall; done: boolean; ok: boolean }[]>([]);
   const [error, setError] = useState<ProviderError | string | null>(null);
   const [findings, setFindings] = useState<Finding[]>([]);
+  const [notice, setNotice] = useState<string | null>(null);
   const [confirmClear, setConfirmClear] = useState(false);
   const [ctx, setCtx] = useState<EngineContext | null>(null);
   const [ctxError, setCtxError] = useState<string | null>(null);
@@ -128,7 +131,7 @@ export function ChatPanel({ team, onTeamChange }: { team: TeamState | null; onTe
       setInput("");
       const base: ChatMessage[] = [...trimHistory(history), { role: "user", text: prompt }];
       setHistory(base);
-      saveHistory(base);
+      setNotice(saveHistory(base) ? null : SAVE_FAILED);
       setRunning(true);
       setLive([]);
       const controller = new AbortController();
@@ -153,7 +156,7 @@ export function ChatPanel({ team, onTeamChange }: { team: TeamState | null; onTe
         });
         const next = [...base, ...produced];
         setHistory(next);
-        saveHistory(next);
+        setNotice(saveHistory(next) ? null : SAVE_FAILED);
       } catch (err) {
         if (err instanceof ProviderError && err.kind === "aborted") {
           // Keep the question so the user can resend it; say nothing alarming.
@@ -407,6 +410,12 @@ export function ChatPanel({ team, onTeamChange }: { team: TeamState | null; onTe
               </p>
             )}
           </div>
+        )}
+
+        {notice && (
+          <Alert tone="warning" title="Chat not saved">
+            {notice}
+          </Alert>
         )}
 
         {findings.length > 0 && !running && (

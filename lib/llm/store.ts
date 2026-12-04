@@ -47,12 +47,54 @@ export function trimHistory(messages: ChatMessage[]): ChatMessage[] {
   return out;
 }
 
-export function saveHistory(messages: ChatMessage[]): void {
-  try {
-    localStorage.setItem(HISTORY_KEY, JSON.stringify(trimHistory(messages)));
-  } catch {
-    /* storage full or blocked: the thread still works for this session */
+/** Tool results longer than this in an earlier turn are replaced by a stub. */
+const STUB_OVER = 400;
+
+/**
+ * Earlier turns keep the question and the answer but not the engines' raw output.
+ * Two reasons: every turn replays the whole thread to the model, and a
+ * get_squad or plan_transfers result from before the user applied a change
+ * describes a squad that no longer exists. The model is told to call the tool
+ * again. propose_action results stay whole: the Apply cards are rebuilt from them.
+ * `keepLast` is how many of the latest user turns stay in full (1 = only the current one).
+ */
+export function compactHistory(messages: ChatMessage[], keepLast = 1): ChatMessage[] {
+  const userIdx = messages.flatMap((m, i) => (m.role === "user" ? [i] : []));
+  const cutoff = keepLast <= 0 ? messages.length : userIdx.length >= keepLast ? userIdx[userIdx.length - keepLast] : 0;
+  return messages.map((m, i) => {
+    if (m.role !== "tool" || i >= cutoff) return m;
+    return {
+      ...m,
+      results: m.results.map((r) =>
+        r.name === "propose_action" || r.content.length <= STUB_OVER
+          ? r
+          : {
+              ...r,
+              content: JSON.stringify({
+                omitted: `Earlier ${r.name} result (${r.content.length} characters) dropped to save space. It may be out of date: call ${r.name} again if you need it.`,
+              }),
+            },
+      ),
+    };
+  });
+}
+
+/**
+ * Saves the thread, compacted. Returns false if the browser refused to store it
+ * even after dropping every earlier tool result, so the caller can tell the user
+ * that this chat will not survive a reload.
+ */
+export function saveHistory(messages: ChatMessage[]): boolean {
+  const trimmed = trimHistory(messages);
+  for (const keep of [1, 0]) {
+    try {
+      localStorage.setItem(HISTORY_KEY, JSON.stringify(compactHistory(trimmed, keep)));
+      return true;
+    } catch {
+      /* storage full or blocked: try again with less */
+    }
   }
+  return false;
 }
 
 export function clearHistory(): void {
