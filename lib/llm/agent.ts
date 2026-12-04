@@ -1,0 +1,91 @@
+// The tool-calling loop. Runs entirely in the browser: the model decides which
+// read-only tools to call, this executes them against the app's own engines and
+// feeds the results back until the model answers in text.
+
+import { chatTurn } from "./providers";
+import { TOOLS, toolByName, type ToolEnv } from "./tools";
+import { ProviderError, type ChatMessage, type ProviderConfig, type ToolCall } from "./types";
+
+export const SYSTEM_PROMPT = `You are the analyst inside FPL Decision, a Fantasy Premier League decision-support app. You advise one manager about their own squad. You are read-only: you cannot make transfers, set captains or play chips, and you never claim to have done so.
+
+How to work
+- Ground every claim about the squad, transfers or chips in a tool result. Call get_squad before naming players, plan_transfers for "what should I change", evaluate_chips for chip questions, get_news and search_news for injuries, rotation and form talk. Do not answer from memory about current-season facts.
+- You are not a calculator. Never add, subtract or re-rank the engine's numbers yourself. Quote what the tool returned.
+- Keep costs and assumptions as their own terms, exactly as the tool gives them, for example "+8.5 xP - 8 hit - 0.2 risk = +0.3". Never state a bare net figure.
+- Say what a number means. If a change is a downgrade, say so. If a result set is empty, say so rather than offering something worse. If the margin is tiny (a few hundredths of a point), say it is not a strong recommendation.
+- Do not add a Wildcard's cumulative gain to one-off chip gains. They are different quantities.
+- Projections carry a caveat in every result. Pass it on in plain words: these are estimates, not forecasts. Quote any tool "note" about missing or dropped data.
+- Label where news came from: "from the app's news feed" for get_news, "from the news archive" for search_news. If a tool says a player name was not found, say that instead of guessing who was meant.
+- If a tool fails or the squad is incomplete, say what is missing and what the user can do. Do not invent a result.
+
+Style
+- Lead with the answer in one or two sentences, then the reasoning. Short paragraphs and flat lists. No emoji, no filler, no restating the question.
+- Name the gameweek and horizon you used.
+- End with how far to trust the answer when it rests on weak evidence (small margin, thin news, model caveat).`;
+
+export type AgentEvent =
+  | { type: "tool-start"; call: ToolCall }
+  | { type: "tool-end"; call: ToolCall; ok: boolean; ms: number };
+
+const MAX_STEPS = 6;
+/** A tool result the model reads is capped so one large payload cannot blow the context. */
+const RESULT_CAP = 14_000;
+
+/**
+ * Runs one user turn to completion. Returns the messages to append to the
+ * history (assistant tool calls, tool results, the final assistant text).
+ */
+export async function runAgent(opts: {
+  cfg: ProviderConfig;
+  history: ChatMessage[];
+  env: ToolEnv;
+  signal?: AbortSignal;
+  onEvent?: (e: AgentEvent) => void;
+}): Promise<ChatMessage[]> {
+  const { cfg, env, signal, onEvent } = opts;
+  const produced: ChatMessage[] = [];
+  const specs = TOOLS.map((t) => ({ name: t.name, description: t.description, parameters: t.parameters }));
+
+  for (let step = 0; step < MAX_STEPS; step++) {
+    const turn = await chatTurn(cfg, SYSTEM_PROMPT, [...opts.history, ...produced], specs, signal);
+    produced.push({ role: "assistant", text: turn.text, toolCalls: turn.toolCalls, raw: turn.raw });
+    if (turn.toolCalls.length === 0) {
+      if (!turn.text) throw new ProviderError("server", "The model returned an empty answer. Try again or pick another model.");
+      return produced;
+    }
+
+    const results = [];
+    for (const call of turn.toolCalls) {
+      if (signal?.aborted) throw new ProviderError("aborted", "Stopped.");
+      onEvent?.({ type: "tool-start", call });
+      const started = performance.now();
+      const tool = toolByName(call.name);
+      let content: string;
+      let ok = true;
+      try {
+        if (!tool) throw new Error(`unknown tool ${call.name}`);
+        content = JSON.stringify(await tool.run(call.args, env));
+      } catch (err) {
+        ok = false;
+        content = JSON.stringify({ error: err instanceof Error ? err.message : String(err) });
+      }
+      if (content.length > RESULT_CAP) {
+        content = `${content.slice(0, RESULT_CAP)}... [truncated: ${content.length - RESULT_CAP} characters omitted]`;
+      }
+      results.push({ id: call.id, name: call.name, content, isError: !ok });
+      onEvent?.({ type: "tool-end", call, ok, ms: Math.round(performance.now() - started) });
+    }
+    produced.push({ role: "tool", results });
+  }
+
+  // Ran out of steps: ask once more with no tools offered so the user still gets an answer.
+  const final = await chatTurn(
+    cfg,
+    `${SYSTEM_PROMPT}\n\nYou have used all tool calls for this turn. Answer now from the results you already have, and say what you could not check.`,
+    [...opts.history, ...produced],
+    [],
+    signal,
+  );
+  produced.push({ role: "assistant", text: final.text, raw: final.raw });
+  return produced;
+}

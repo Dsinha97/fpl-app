@@ -1,0 +1,238 @@
+"use client";
+
+import { useEffect, useRef, useState } from "react";
+import { Button } from "@/components/ui/button";
+import { Spinner } from "@/components/ui/spinner";
+import { Alert } from "@/components/ui/alert";
+import { browserBlockedHint, guessProvider, listModels, PRESETS, presetFor, type ProviderPreset } from "@/lib/llm/providers";
+import { ProviderError, type ProviderConfig } from "@/lib/llm/types";
+
+const FIELD =
+  "min-h-11 w-full rounded-lg border border-input-strong bg-background px-3 text-sm text-foreground outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 disabled:opacity-50";
+const LABEL = "mb-1 block text-sm font-medium";
+
+/**
+ * Provider, key and model. Pick a provider (or let the key's prefix pick it),
+ * paste the key, and the model list loads from that provider with that key. The
+ * key stays in this browser and goes only to the chosen provider.
+ */
+export function ChatSettings({
+  initial,
+  onSave,
+  onForget,
+  onCancel,
+}: {
+  initial: ProviderConfig | null;
+  onSave: (cfg: ProviderConfig) => void;
+  onForget: () => void;
+  onCancel?: () => void;
+}) {
+  const [preset, setPreset] = useState<ProviderPreset>(initial ? presetFor(initial) : PRESETS[0]);
+  const [apiKey, setApiKey] = useState(initial?.apiKey ?? "");
+  const [baseUrl, setBaseUrl] = useState(initial?.baseUrl ?? preset.baseUrl ?? "");
+  const [model, setModel] = useState(initial?.model ?? "");
+  const [models, setModels] = useState<string[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [guessed, setGuessed] = useState<string | null>(null);
+  const run = useRef(0);
+
+  const custom = preset.id === "custom";
+  const effectiveUrl = custom ? baseUrl.trim().replace(/\/+$/, "") : (preset.baseUrl ?? "");
+  const blocked = preset.kind === "openai-compatible" ? browserBlockedHint(effectiveUrl) : null;
+  const ready = (preset.needsKey ? apiKey.trim().length > 0 : effectiveUrl.length > 0) && !loading && !blocked;
+
+  async function load(p: ProviderPreset, key: string, url: string) {
+    const id = ++run.current;
+    setLoading(true);
+    setError(null);
+    try {
+      const list = await listModels({ kind: p.kind, apiKey: key.trim(), baseUrl: url });
+      if (id !== run.current) return;
+      setModels(list);
+      setModel((cur) => (cur && list.includes(cur) ? cur : (list[0] ?? "")));
+      if (list.length === 0) setError("The provider returned no chat models.");
+    } catch (err) {
+      if (id !== run.current) return;
+      setModels([]);
+      setError(err instanceof ProviderError ? err.message : "Could not load models.");
+    } finally {
+      if (id === run.current) setLoading(false);
+    }
+  }
+
+  // Reopening settings with a saved config: load its model list once.
+  useEffect(() => {
+    if (initial) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      void load(presetFor(initial), initial.apiKey, initial.baseUrl ?? "");
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  function choosePreset(next: ProviderPreset) {
+    setPreset(next);
+    setGuessed(null);
+    setModels([]);
+    setModel("");
+    setError(null);
+    const url = next.baseUrl ?? "";
+    setBaseUrl(url);
+    // A keyless local server has nothing to wait for: show its models straight away.
+    if (!next.needsKey && url) void load(next, "", url);
+  }
+
+  function onKeyChange(value: string) {
+    setApiKey(value);
+    const g = guessProvider(value);
+    if (!g) return;
+    const match = PRESETS.find((p) => (g.baseUrl ? p.baseUrl === g.baseUrl : p.kind === g.kind && !p.baseUrl && p.id !== "custom"));
+    if (match && match.id !== preset.id) {
+      setPreset(match);
+      setBaseUrl(match.baseUrl ?? "");
+      setModels([]);
+      setModel("");
+    }
+    setGuessed(g.label);
+  }
+
+  const small = /(?:^|[^a-z0-9.])e?(?:0\.5|1|1\.5|2|3|4)b\b/i.test(model) && !/-cloud$/i.test(model);
+
+  return (
+    <form
+      className="space-y-4"
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (!model) return;
+        onSave({
+          kind: preset.kind,
+          apiKey: apiKey.trim(),
+          baseUrl: preset.kind === "openai-compatible" ? effectiveUrl : undefined,
+          model,
+        });
+      }}
+    >
+      <Alert tone="info" icon={null}>
+        Your key is kept in this browser only and sent only to the provider you choose below. This app&apos;s server never sees it.
+      </Alert>
+
+      <div>
+        <label htmlFor="chat-provider" className={LABEL}>
+          Provider
+        </label>
+        <select
+          id="chat-provider"
+          value={preset.id}
+          onChange={(e) => choosePreset(PRESETS.find((p) => p.id === e.target.value) ?? PRESETS[0])}
+          className={FIELD}
+        >
+          {PRESETS.map((p) => (
+            <option key={p.id} value={p.id}>
+              {p.label}
+            </option>
+          ))}
+        </select>
+        {preset.hint && <p className="mt-1 text-sm text-muted-foreground">{preset.hint}</p>}
+      </div>
+
+      {custom && (
+        <div>
+          <label htmlFor="chat-base" className={LABEL}>
+            Base URL
+          </label>
+          <input
+            id="chat-base"
+            type="url"
+            value={baseUrl}
+            onChange={(e) => setBaseUrl(e.target.value)}
+            placeholder="https://example.com/v1"
+            className={`${FIELD} font-mono`}
+          />
+          <p className="mt-1 text-sm text-muted-foreground">The address up to and including /v1.</p>
+        </div>
+      )}
+
+      {blocked && (
+        <Alert tone="warning" title="Cannot be called from a web page">
+          {blocked}
+        </Alert>
+      )}
+
+      <div>
+        <label htmlFor="chat-key" className={LABEL}>
+          API key{!preset.needsKey && " (optional)"}
+        </label>
+        <input
+          id="chat-key"
+          type="password"
+          autoComplete="off"
+          spellCheck={false}
+          value={apiKey}
+          onChange={(e) => onKeyChange(e.target.value)}
+          onBlur={() => ready && models.length === 0 && void load(preset, apiKey, effectiveUrl)}
+          placeholder={preset.needsKey ? "Paste your key" : "Leave empty for a local server"}
+          className={`${FIELD} font-mono`}
+        />
+        {guessed && <p className="mt-1 text-sm text-muted-foreground">Looks like {guessed} key, so the provider is set to match. Change it above if that is wrong.</p>}
+      </div>
+
+      <div>
+        <div className="mb-1 flex items-center justify-between gap-2">
+          <label htmlFor="chat-model" className="text-sm font-medium">
+            Model
+          </label>
+          <Button
+            type="button"
+            variant="outline"
+            className="min-h-11 px-3"
+            disabled={!ready}
+            onClick={() => load(preset, apiKey, effectiveUrl)}
+          >
+            {loading ? <Spinner label="Loading models" /> : "Load models"}
+          </Button>
+        </div>
+        <select
+          id="chat-model"
+          value={model}
+          onChange={(e) => setModel(e.target.value)}
+          disabled={models.length === 0}
+          className={`${FIELD} font-mono`}
+        >
+          {models.length === 0 && <option value="">{loading ? "Loading..." : "Load models to choose"}</option>}
+          {models.map((m) => (
+            <option key={m} value={m}>
+              {m}
+            </option>
+          ))}
+        </select>
+      </div>
+
+      {small && (
+        <Alert tone="warning" title="Small local model">
+          Models this size often fail at tool calling, which this chat depends on. Expect wrong or empty answers; a larger model works far better.
+        </Alert>
+      )}
+      {error && (
+        <Alert tone="negative" title="Could not load models">
+          {error}
+        </Alert>
+      )}
+
+      <div className="flex flex-wrap items-center gap-2">
+        <Button type="submit" className="min-h-11 px-4" disabled={!model}>
+          Save
+        </Button>
+        {onCancel && (
+          <Button type="button" variant="ghost" className="min-h-11 px-4" onClick={onCancel}>
+            Cancel
+          </Button>
+        )}
+        {initial && (
+          <Button type="button" variant="destructive" className="ml-auto min-h-11 px-4 text-danger-foreground" onClick={onForget}>
+            Forget key
+          </Button>
+        )}
+      </div>
+    </form>
+  );
+}

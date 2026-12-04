@@ -1,0 +1,59 @@
+// Chat settings and history, both in this browser's localStorage and nowhere
+// else. The API key is never sent to this app's server or to Supabase; it goes
+// only to the provider the user picked.
+
+import type { ChatMessage, ProviderConfig } from "./types";
+
+const SETTINGS_KEY = "fpl-chat-settings-v1";
+const HISTORY_KEY = "fpl-chat-history-v1";
+/** Keeps localStorage and the model's context bounded. Oldest messages go first. */
+const HISTORY_CAP = 60;
+
+export function loadSettings(): ProviderConfig | null {
+  try {
+    const raw = localStorage.getItem(SETTINGS_KEY);
+    if (!raw) return null;
+    const v = JSON.parse(raw) as ProviderConfig;
+    return v && typeof v.kind === "string" && typeof v.model === "string" ? v : null;
+  } catch {
+    return null;
+  }
+}
+
+export function saveSettings(cfg: ProviderConfig): void {
+  localStorage.setItem(SETTINGS_KEY, JSON.stringify(cfg));
+}
+
+/** "Forget key": removes the key and the chosen model. History stays until cleared. */
+export function forgetSettings(): void {
+  localStorage.removeItem(SETTINGS_KEY);
+}
+
+export function loadHistory(): ChatMessage[] {
+  try {
+    const raw = localStorage.getItem(HISTORY_KEY);
+    const v = raw ? (JSON.parse(raw) as ChatMessage[]) : [];
+    return Array.isArray(v) ? v : [];
+  } catch {
+    return [];
+  }
+}
+
+/** Trim from the front, then drop leading messages until the thread starts on a user message (tool results without their call are invalid for every provider). */
+export function trimHistory(messages: ChatMessage[]): ChatMessage[] {
+  let out = messages.length > HISTORY_CAP ? messages.slice(messages.length - HISTORY_CAP) : messages;
+  while (out.length > 0 && out[0].role !== "user") out = out.slice(1);
+  return out;
+}
+
+export function saveHistory(messages: ChatMessage[]): void {
+  try {
+    localStorage.setItem(HISTORY_KEY, JSON.stringify(trimHistory(messages)));
+  } catch {
+    /* storage full or blocked: the thread still works for this session */
+  }
+}
+
+export function clearHistory(): void {
+  localStorage.removeItem(HISTORY_KEY);
+}

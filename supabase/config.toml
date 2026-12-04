@@ -76,11 +76,19 @@ verify_jwt = true
 [functions.notify]
 verify_jwt = true
 
+# DSI-226: embeds news items for the chat's semantic search. Cron-only.
+[functions.embed-news]
+verify_jwt = true
+
 # --- Class B: browser-invoked. verifyUser + per-user rate limit. ------------
 [functions.sync-manager]
 verify_jwt = true
 
 [functions.sync-league-picks]
+verify_jwt = true
+
+# DSI-226: semantic news search for the AI chat. verifyUser + rate limit.
+[functions.search-news]
 verify_jwt = true
 
 # --- Superseded but deliberately still deployed (CLAUDE.md). ---------------

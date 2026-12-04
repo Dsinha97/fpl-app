@@ -118,6 +118,8 @@ or `tsc --noEmit` breaks on Deno globals.
 
 ## Front-end conventions
 
+- AI chat UI (DSI-226): read [PRODUCT.md](PRODUCT.md) and [DESIGN.md](DESIGN.md), reuse existing components, and ask before inventing a token or pattern.
+
 - Everything squad-shaped consumes the shared `TeamState` (`lib/team-state.ts`). Mutations
   are pure functions returning a new state — `addPlayer`, `removePlayer`, `setCaptain`,
   `setViceCaptain` (which **swaps** rather than vacating the other armband).

@@ -1,0 +1,449 @@
+// Provider adapters. Every call goes browser-direct with the user's own key;
+// nothing here touches the app's server. Each adapter maps the shared
+// ChatMessage shape to one vendor's wire format and back.
+//
+// Not streamed: a turn returns when the model finishes. The agent loop passes an
+// AbortSignal, so Stop works, but the answer appears whole.
+
+import {
+  ProviderError,
+  type ChatMessage,
+  type ChatTurn,
+  type ProviderConfig,
+  type ProviderKind,
+  type ToolCall,
+  type ToolSpec,
+} from "./types";
+
+const ANTHROPIC_URL = "https://api.anthropic.com/v1";
+const OPENAI_URL = "https://api.openai.com/v1";
+const GEMINI_URL = "https://generativelanguage.googleapis.com/v1beta";
+export const OLLAMA_URL = "http://localhost:11434/v1";
+
+export interface ProviderPreset {
+  id: string;
+  label: string;
+  kind: ProviderKind;
+  /** Fixed base URL for a preset; absent for Custom, where the user types it. */
+  baseUrl?: string;
+  needsKey: boolean;
+  /** One line under the picker. */
+  hint?: string;
+}
+
+export const PRESETS: ProviderPreset[] = [
+  { id: "anthropic", label: "Anthropic (Claude)", kind: "anthropic", needsKey: true },
+  { id: "openai", label: "OpenAI", kind: "openai", needsKey: true },
+  { id: "gemini", label: "Google Gemini", kind: "gemini", needsKey: true },
+  {
+    id: "openrouter",
+    label: "OpenRouter",
+    kind: "openai-compatible",
+    baseUrl: "https://openrouter.ai/api/v1",
+    needsKey: true,
+    hint: "One key for many models. Pick one that supports tool use.",
+  },
+  {
+    id: "ollama",
+    label: "Ollama (on this computer)",
+    kind: "openai-compatible",
+    baseUrl: "http://localhost:11434/v1",
+    needsKey: false,
+    hint: "No key. Ollama must be running and allow this site (OLLAMA_ORIGINS). Cloud models you have signed in to also appear here.",
+  },
+  {
+    id: "custom",
+    label: "Other OpenAI-compatible URL",
+    kind: "openai-compatible",
+    needsKey: false,
+    hint: "Any server that speaks the OpenAI chat API and allows calls from a browser.",
+  },
+];
+
+/** The preset a saved config belongs to, so the picker shows the right row. */
+export function presetFor(cfg: Pick<ProviderConfig, "kind" | "baseUrl">): ProviderPreset {
+  if (cfg.kind !== "openai-compatible") return PRESETS.find((p) => p.kind === cfg.kind) ?? PRESETS[0];
+  const url = (cfg.baseUrl ?? "").replace(/\/+$/, "");
+  return PRESETS.find((p) => p.baseUrl && p.baseUrl === url) ?? PRESETS[PRESETS.length - 1];
+}
+
+/** Hosts known to refuse browser calls, with what to do instead. */
+export function browserBlockedHint(baseUrl: string): string | null {
+  if (/^https?:\/\/([a-z0-9-]+\.)?ollama\.com(\/|$)/i.test(baseUrl)) {
+    return "Ollama Cloud does not allow calls from a web page (its servers send no CORS headers), so this app cannot reach it directly. To use its cloud models, run Ollama on your computer, sign in with `ollama signin`, and choose \"Ollama (on this computer)\": cloud models then appear in its list.";
+  }
+  return null;
+}
+
+export const PROVIDER_LABEL: Record<ProviderKind, string> = {
+  anthropic: "Anthropic (Claude)",
+  openai: "OpenAI",
+  gemini: "Google Gemini",
+  "openai-compatible": "OpenAI-compatible URL",
+};
+
+/** Best guess from a key's prefix. A guess only: the user can override it. */
+export const OPENROUTER_URL = "https://openrouter.ai/api/v1";
+
+export interface ProviderGuess {
+  kind: ProviderKind;
+  baseUrl?: string;
+  /** Shown to the user: what the prefix looked like. */
+  label: string;
+}
+
+export function guessProvider(key: string): ProviderGuess | null {
+  const k = key.trim();
+  if (k.startsWith("sk-ant-")) return { kind: "anthropic", label: "an Anthropic" };
+  if (k.startsWith("AIza")) return { kind: "gemini", label: "a Google Gemini" };
+  // Must come before the generic sk- check: OpenRouter keys start sk-or-.
+  if (k.startsWith("sk-or-")) return { kind: "openai-compatible", baseUrl: OPENROUTER_URL, label: "an OpenRouter" };
+  if (k.startsWith("sk-")) return { kind: "openai", label: "an OpenAI" };
+  return null;
+}
+
+const isLocal = (url: string) => /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:|\/|$)/i.test(url);
+
+function baseOf(cfg: Pick<ProviderConfig, "kind" | "baseUrl">): string {
+  switch (cfg.kind) {
+    case "anthropic":
+      return ANTHROPIC_URL;
+    case "openai":
+      return OPENAI_URL;
+    case "gemini":
+      return GEMINI_URL;
+    case "openai-compatible":
+      return (cfg.baseUrl ?? "").replace(/\/+$/, "");
+  }
+}
+
+async function request(
+  cfg: Pick<ProviderConfig, "kind" | "baseUrl">,
+  url: string,
+  init: RequestInit,
+): Promise<unknown> {
+  let res: Response;
+  try {
+    res = await fetch(url, init);
+  } catch (err) {
+    if (err instanceof DOMException && err.name === "AbortError") throw new ProviderError("aborted", "Stopped.");
+    if (cfg.kind === "openai-compatible" && isLocal(url)) {
+      throw new ProviderError(
+        "local-blocked",
+        "The browser could not reach your local server. If it is running, it is refusing this site's origin. For Ollama, set OLLAMA_ORIGINS to https://fpldecision.com and restart it. Safari also blocks an https page from calling http://localhost.",
+      );
+    }
+    throw new ProviderError(
+      "network",
+      browserBlockedHint(url) ??
+        "Could not reach the provider. Check your connection and the URL. Some providers do not allow calls from a browser.",
+    );
+  }
+
+  if (res.ok) return res.json();
+
+  let detail = "";
+  try {
+    const body = (await res.json()) as { error?: { message?: string } | string; message?: string };
+    detail = typeof body.error === "string" ? body.error : (body.error?.message ?? body.message ?? "");
+  } catch {
+    /* body was not JSON */
+  }
+  const lower = detail.toLowerCase();
+  if (res.status === 401 || res.status === 403) {
+    if (cfg.kind === "openai-compatible" && isLocal(url)) {
+      throw new ProviderError(
+        "local-blocked",
+        "Your local server refused this site's origin (403). For Ollama, set OLLAMA_ORIGINS to https://fpldecision.com and restart it.",
+        res.status,
+      );
+    }
+    throw new ProviderError("auth", "The provider rejected this key. Check it is correct and still active.", res.status);
+  }
+  if (res.status === 402 || lower.includes("credit") || lower.includes("quota") || lower.includes("billing")) {
+    throw new ProviderError("credit", `The provider says this key is out of credit or quota.${detail ? ` (${detail})` : ""}`, res.status);
+  }
+  if (res.status === 429) {
+    throw new ProviderError("rate", "The provider is rate limiting this key. Wait a moment and try again.", res.status);
+  }
+  throw new ProviderError("server", `The provider returned ${res.status}.${detail ? ` ${detail}` : ""}`, res.status);
+}
+
+// ------------------------------------------------------------------ models
+
+const NOT_CHAT = /embed|whisper|tts|dall-e|moderation|transcribe|realtime|audio|image|davinci|babbage|search/i;
+
+export async function listModels(cfg: Omit<ProviderConfig, "model">, signal?: AbortSignal): Promise<string[]> {
+  const base = baseOf(cfg);
+  if (!base) throw new ProviderError("network", "Enter a base URL first.");
+
+  if (cfg.kind === "anthropic") {
+    const data = (await request(cfg, `${base}/models?limit=100`, {
+      headers: anthropicHeaders(cfg.apiKey),
+      signal,
+    })) as { data: { id: string }[] };
+    return data.data.map((m) => m.id);
+  }
+  if (cfg.kind === "gemini") {
+    const data = (await request(cfg, `${base}/models?pageSize=200`, {
+      headers: { "x-goog-api-key": cfg.apiKey },
+      signal,
+    })) as { models: { name: string; supportedGenerationMethods?: string[] }[] };
+    return data.models
+      .filter((m) => m.supportedGenerationMethods?.includes("generateContent"))
+      .map((m) => m.name.replace(/^models\//, ""))
+      .filter((id) => !NOT_CHAT.test(id));
+  }
+  const data = (await request(cfg, `${base}/models`, {
+    headers: cfg.apiKey ? { Authorization: `Bearer ${cfg.apiKey}` } : {},
+    signal,
+  })) as { data: { id: string }[] };
+  const ids = data.data.map((m) => m.id);
+  return (cfg.kind === "openai" ? ids.filter((id) => !NOT_CHAT.test(id)) : ids).sort();
+}
+
+// ------------------------------------------------------------------ chat
+
+export async function chatTurn(
+  cfg: ProviderConfig,
+  system: string,
+  messages: ChatMessage[],
+  tools: ToolSpec[],
+  signal?: AbortSignal,
+): Promise<ChatTurn> {
+  switch (cfg.kind) {
+    case "anthropic":
+      return anthropicTurn(cfg, system, messages, tools, signal);
+    case "gemini":
+      return geminiTurn(cfg, system, messages, tools, signal);
+    default:
+      return openaiTurn(cfg, system, messages, tools, signal);
+  }
+}
+
+const parseArgs = (s: unknown): Record<string, unknown> => {
+  if (s && typeof s === "object") return s as Record<string, unknown>;
+  try {
+    const v = JSON.parse(String(s || "{}"));
+    return v && typeof v === "object" ? v : {};
+  } catch {
+    return {};
+  }
+};
+
+// ---- Anthropic
+
+const anthropicHeaders = (key: string) => ({
+  "x-api-key": key,
+  "anthropic-version": "2023-06-01",
+  // Required for a browser call; the key is the user's own and stays on their device.
+  "anthropic-dangerous-direct-browser-access": "true",
+  "content-type": "application/json",
+});
+
+async function anthropicTurn(
+  cfg: ProviderConfig,
+  system: string,
+  messages: ChatMessage[],
+  tools: ToolSpec[],
+  signal?: AbortSignal,
+): Promise<ChatTurn> {
+  const wire = messages.map((m) => {
+    if (m.role === "user") return { role: "user", content: m.text };
+    if (m.role === "tool") {
+      return {
+        role: "user",
+        content: m.results.map((r) => ({
+          type: "tool_result",
+          tool_use_id: r.id,
+          content: r.content,
+          ...(r.isError ? { is_error: true } : {}),
+        })),
+      };
+    }
+    const content: unknown[] = [];
+    if (m.text) content.push({ type: "text", text: m.text });
+    for (const c of m.toolCalls ?? []) content.push({ type: "tool_use", id: c.id, name: c.name, input: c.args });
+    return { role: "assistant", content };
+  });
+
+  const data = (await request(cfg, `${ANTHROPIC_URL}/messages`, {
+    method: "POST",
+    headers: anthropicHeaders(cfg.apiKey),
+    signal,
+    body: JSON.stringify({
+      model: cfg.model,
+      max_tokens: 4096,
+      system,
+      messages: wire,
+      tools: tools.map((t) => ({ name: t.name, description: t.description, input_schema: t.parameters })),
+    }),
+  })) as { content: { type: string; text?: string; id?: string; name?: string; input?: unknown }[] };
+
+  return {
+    text: data.content
+      .filter((b) => b.type === "text")
+      .map((b) => b.text ?? "")
+      .join("\n")
+      .trim(),
+    toolCalls: data.content
+      .filter((b) => b.type === "tool_use")
+      .map((b) => ({ id: b.id as string, name: b.name as string, args: parseArgs(b.input) })),
+  };
+}
+
+// ---- OpenAI and OpenAI-compatible
+
+async function openaiTurn(
+  cfg: ProviderConfig,
+  system: string,
+  messages: ChatMessage[],
+  tools: ToolSpec[],
+  signal?: AbortSignal,
+): Promise<ChatTurn> {
+  const wire: unknown[] = [{ role: "system", content: system }];
+  for (const m of messages) {
+    if (m.role === "user") wire.push({ role: "user", content: m.text });
+    else if (m.role === "tool") {
+      for (const r of m.results) wire.push({ role: "tool", tool_call_id: r.id, content: r.content });
+    } else {
+      wire.push({
+        role: "assistant",
+        content: m.text || null,
+        ...(m.toolCalls?.length
+          ? {
+              tool_calls: m.toolCalls.map((c) => ({
+                id: c.id,
+                type: "function",
+                function: { name: c.name, arguments: JSON.stringify(c.args) },
+              })),
+            }
+          : {}),
+      });
+    }
+  }
+
+  const base = baseOf(cfg);
+  if (!base) throw new ProviderError("network", "Enter a base URL first.");
+  const data = (await request(cfg, `${base}/chat/completions`, {
+    method: "POST",
+    headers: {
+      "content-type": "application/json",
+      ...(cfg.apiKey ? { Authorization: `Bearer ${cfg.apiKey}` } : {}),
+    },
+    signal,
+    body: JSON.stringify({
+      model: cfg.model,
+      messages: wire,
+      tools: tools.map((t) => ({
+        type: "function",
+        function: { name: t.name, description: t.description, parameters: t.parameters },
+      })),
+    }),
+  })) as {
+    choices: {
+      message: {
+        content: string | null;
+        tool_calls?: { id: string; function: { name: string; arguments: string } }[];
+      };
+    }[];
+  };
+
+  const msg = data.choices[0]?.message;
+  if (!msg) throw new ProviderError("server", "The provider returned no answer.");
+  const toolCalls: ToolCall[] = (msg.tool_calls ?? []).map((c) => ({
+    id: c.id,
+    name: c.function.name,
+    args: parseArgs(c.function.arguments),
+  }));
+  return { text: (msg.content ?? "").trim(), toolCalls };
+}
+
+// ---- Gemini
+
+/** Gemini's schema dialect rejects `additionalProperties`; strip it recursively. */
+function geminiSchema(schema: unknown): unknown {
+  if (Array.isArray(schema)) return schema.map(geminiSchema);
+  if (schema && typeof schema === "object") {
+    return Object.fromEntries(
+      Object.entries(schema as Record<string, unknown>)
+        .filter(([k]) => k !== "additionalProperties")
+        .map(([k, v]) => [k, geminiSchema(v)]),
+    );
+  }
+  return schema;
+}
+
+async function geminiTurn(
+  cfg: ProviderConfig,
+  system: string,
+  messages: ChatMessage[],
+  tools: ToolSpec[],
+  signal?: AbortSignal,
+): Promise<ChatTurn> {
+  const contents: unknown[] = [];
+  for (const m of messages) {
+    if (m.role === "user") contents.push({ role: "user", parts: [{ text: m.text }] });
+    else if (m.role === "tool") {
+      contents.push({
+        role: "user",
+        parts: m.results.map((r) => ({
+          functionResponse: { name: r.name, response: { content: safeJson(r.content) } },
+        })),
+      });
+    } else if (m.raw) {
+      // Replay the model's own parts so thought signatures survive.
+      contents.push({ role: "model", parts: m.raw });
+    } else {
+      const parts: unknown[] = [];
+      if (m.text) parts.push({ text: m.text });
+      for (const c of m.toolCalls ?? []) parts.push({ functionCall: { name: c.name, args: c.args } });
+      contents.push({ role: "model", parts });
+    }
+  }
+
+  const data = (await request(cfg, `${GEMINI_URL}/models/${encodeURIComponent(cfg.model)}:generateContent`, {
+    method: "POST",
+    headers: { "content-type": "application/json", "x-goog-api-key": cfg.apiKey },
+    signal,
+    body: JSON.stringify({
+      systemInstruction: { parts: [{ text: system }] },
+      contents,
+      tools: [
+        {
+          functionDeclarations: tools.map((t) => ({
+            name: t.name,
+            description: t.description,
+            parameters: geminiSchema(t.parameters),
+          })),
+        },
+      ],
+    }),
+  })) as {
+    candidates?: { content?: { parts?: { text?: string; thought?: boolean; functionCall?: { name: string; args?: unknown } }[] } }[];
+  };
+
+  const parts = data.candidates?.[0]?.content?.parts ?? [];
+  if (parts.length === 0) throw new ProviderError("server", "The provider returned no answer.");
+  const turnId = crypto.randomUUID();
+  let n = 0;
+  return {
+    text: parts
+      .filter((p) => p.text && !p.thought)
+      .map((p) => p.text)
+      .join("\n")
+      .trim(),
+    toolCalls: parts
+      .filter((p) => p.functionCall)
+      .map((p) => ({ id: `call_${turnId}_${n++}`, name: p.functionCall!.name, args: parseArgs(p.functionCall!.args) })),
+    raw: parts,
+  };
+}
+
+function safeJson(s: string): unknown {
+  try {
+    return JSON.parse(s);
+  } catch {
+    return s;
+  }
+}

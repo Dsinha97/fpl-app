@@ -1,0 +1,402 @@
+"use client";
+
+import Link from "next/link";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Settings2, Square, Send, Wrench } from "lucide-react";
+import { supabase } from "@/lib/supabase/client";
+import { loadEngineContext, type EngineContext } from "@/lib/engine-context";
+import type { PlayedChip } from "@/lib/chip-plan";
+import { loadPlayedChips } from "@/lib/played-chips";
+import type { TeamState } from "@/lib/team-state";
+import { runAgent, type AgentEvent } from "@/lib/llm/agent";
+import { presetFor } from "@/lib/llm/providers";
+import { clearHistory, forgetSettings, loadHistory, loadSettings, saveHistory, saveSettings, trimHistory } from "@/lib/llm/store";
+import { ProviderError, type ChatMessage, type ProviderConfig, type ToolCall, type ToolResult } from "@/lib/llm/types";
+import { Button } from "@/components/ui/button";
+import { Spinner } from "@/components/ui/spinner";
+import { Alert } from "@/components/ui/alert";
+import { ChatSettings } from "./chat-settings";
+import { Markdown } from "./markdown";
+
+const STARTERS = [
+  "What changes should I make to my team to improve it?",
+  "What chips should I play and when?",
+  "Which of my players have injury or rotation news?",
+];
+
+const TOOL_LABEL: Record<string, string> = {
+  get_squad: "Read your squad",
+  plan_transfers: "Planned transfers",
+  evaluate_chips: "Evaluated chips",
+  get_news: "Read the app's news feed",
+  search_news: "Searched the news archive",
+};
+
+/**
+ * The chat itself. No route assumptions: it takes the squad as a prop and loads its own
+ * engine context and played chips, so a slide-over (DSI-227) can mount
+ * it with a different draft.
+ */
+export function ChatPanel({ team }: { team: TeamState | null }) {
+  const [cfg, setCfg] = useState<ProviderConfig | null>(null);
+  const [hydrated, setHydrated] = useState(false);
+  const [editing, setEditing] = useState(false);
+  const [history, setHistory] = useState<ChatMessage[]>([]);
+  const [input, setInput] = useState("");
+  const [running, setRunning] = useState(false);
+  const [live, setLive] = useState<{ call: ToolCall; done: boolean; ok: boolean }[]>([]);
+  const [error, setError] = useState<ProviderError | string | null>(null);
+  const [confirmClear, setConfirmClear] = useState(false);
+  const [ctx, setCtx] = useState<EngineContext | null>(null);
+  const [ctxError, setCtxError] = useState<string | null>(null);
+  const [playedChips, setPlayedChips] = useState<PlayedChip[]>([]);
+  const abort = useRef<AbortController | null>(null);
+  const endRef = useRef<HTMLDivElement>(null);
+
+  // localStorage is only readable after mount.
+  useEffect(() => {
+    /* eslint-disable react-hooks/set-state-in-effect */
+    setCfg(loadSettings());
+    setHistory(loadHistory());
+    setHydrated(true);
+    /* eslint-enable react-hooks/set-state-in-effect */
+  }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    loadEngineContext(supabase)
+      .then((c) => !cancelled && setCtx(c))
+      .catch((e) => !cancelled && setCtxError(e instanceof Error ? e.message : "Could not load the app's data."));
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  // Chips FPL's own history reports played, so the chip engine never offers one that is spent.
+  useEffect(() => {
+    if (!ctx || !team?.entryId) return;
+    let cancelled = false;
+    loadPlayedChips(ctx.season, team.entryId).then((loaded) => !cancelled && setPlayedChips(loaded ?? []));
+    return () => {
+      cancelled = true;
+    };
+  }, [ctx, team?.entryId]);
+
+  // Gotcha 32: smooth scroll silently does nothing in a hidden tab or under reduced motion.
+  useEffect(() => {
+    const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    endRef.current?.scrollIntoView({ block: "end", behavior: reduce || document.hidden ? "auto" : "smooth" });
+  }, [history, live, running]);
+
+  const send = useCallback(
+    async (text: string) => {
+      const prompt = text.trim();
+      if (!prompt || !cfg || !ctx || !team || running) return;
+      setError(null);
+      setInput("");
+      const base: ChatMessage[] = [...trimHistory(history), { role: "user", text: prompt }];
+      setHistory(base);
+      saveHistory(base);
+      setRunning(true);
+      setLive([]);
+      const controller = new AbortController();
+      abort.current = controller;
+      try {
+        const produced = await runAgent({
+          cfg,
+          history: base,
+          env: { ctx, team, playedChips, client: supabase },
+          signal: controller.signal,
+          onEvent: (e: AgentEvent) =>
+            setLive((cur) =>
+              e.type === "tool-start"
+                ? [...cur, { call: e.call, done: false, ok: true }]
+                : cur.map((r) => (r.call.id === e.call.id ? { ...r, done: true, ok: e.ok } : r)),
+            ),
+        });
+        const next = [...base, ...produced];
+        setHistory(next);
+        saveHistory(next);
+      } catch (err) {
+        if (err instanceof ProviderError && err.kind === "aborted") {
+          // Keep the question so the user can resend it; say nothing alarming.
+          setError("Stopped. Nothing was changed.");
+        } else {
+          setError(err instanceof ProviderError ? err : err instanceof Error ? err.message : "Something went wrong.");
+        }
+      } finally {
+        setRunning(false);
+        setLive([]);
+        abort.current = null;
+      }
+    },
+    [cfg, ctx, team, running, history, playedChips],
+  );
+
+  const turns = useMemo(() => groupTurns(history), [history]);
+
+  if (!hydrated) {
+    return (
+      <div className="flex justify-center py-16">
+        <Spinner label="Loading chat" />
+      </div>
+    );
+  }
+
+  if (!cfg || editing) {
+    return (
+      <section aria-labelledby="chat-setup" className="mx-auto max-w-xl rounded-xl border border-border bg-card p-5">
+        <h2 id="chat-setup" className="text-xl font-semibold">
+          {cfg ? "Key and model" : "Add your API key"}
+        </h2>
+        <p className="mb-4 mt-1 text-sm text-muted-foreground">
+          The chat answers from this app&apos;s own engines and news, using a model you pay for. Pick a provider or a local server.
+        </p>
+        <ChatSettings
+          initial={cfg}
+          onCancel={cfg ? () => setEditing(false) : undefined}
+          onSave={(next) => {
+            saveSettings(next);
+            setCfg(next);
+            setEditing(false);
+          }}
+          onForget={() => {
+            forgetSettings();
+            setCfg(null);
+            setEditing(false);
+          }}
+        />
+      </section>
+    );
+  }
+
+  const blocked = !team ? "no-squad" : ctxError ? "ctx-error" : !ctx ? "loading" : null;
+
+  return (
+    <div className="flex min-h-0 flex-col">
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-2 text-sm text-muted-foreground">
+        <p>
+          <span className="font-mono">{cfg.model}</span> · {presetFor(cfg).label}
+          {team ? <> · squad: {team.name}</> : null}
+        </p>
+        <div className="flex gap-2">
+          <Button variant="outline" className="min-h-11 px-3" onClick={() => setEditing(true)}>
+            <Settings2 aria-hidden className="mr-1.5 size-4" /> Key and model
+          </Button>
+          {history.length > 0 &&
+            (confirmClear ? (
+              <span className="flex items-center gap-2">
+                <Button
+                  variant="destructive"
+                  className="min-h-11 px-3 text-danger-foreground"
+                  onClick={() => {
+                    clearHistory();
+                    setHistory([]);
+                    setConfirmClear(false);
+                  }}
+                >
+                  Delete this chat
+                </Button>
+                <Button variant="ghost" className="min-h-11 px-3" onClick={() => setConfirmClear(false)}>
+                  Keep
+                </Button>
+              </span>
+            ) : (
+              <Button variant="ghost" className="min-h-11 px-3" onClick={() => setConfirmClear(true)}>
+                Clear chat
+              </Button>
+            ))}
+        </div>
+      </div>
+
+      {blocked === "no-squad" && (
+        <Alert tone="warning" title="No squad to discuss" className="mb-3">
+          The chat reads your squad from a saved draft. Import your team on{" "}
+          <Link href="/team" className="underline">
+            My Team
+          </Link>{" "}
+          or build one in the{" "}
+          <Link href="/builder" className="underline">
+            Builder
+          </Link>
+          , then come back.
+        </Alert>
+      )}
+      {blocked === "ctx-error" && (
+        <Alert tone="negative" title="Could not load the app's data" className="mb-3">
+          {ctxError}
+        </Alert>
+      )}
+
+      <div className="space-y-4" aria-live="polite">
+        {turns.length === 0 && !running && (
+          <div className="rounded-xl border border-border bg-card p-5">
+            <h2 className="text-xl font-semibold">Ask about your team</h2>
+            <p className="mb-3 mt-1 text-sm text-muted-foreground">
+              Answers use this app&apos;s transfer and chip engines on your squad, plus its news. The chat can advise but cannot change anything.
+            </p>
+            <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap">
+              {STARTERS.map((s) => (
+                <Button key={s} variant="outline" className="min-h-11 whitespace-normal px-3 text-left" disabled={blocked !== null} onClick={() => send(s)}>
+                  {s}
+                </Button>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {turns.map((t, i) => (
+          <div key={i} className="space-y-2">
+            <div className="ml-auto max-w-[85%] rounded-xl bg-surface-3 px-4 py-2.5 text-[15px]">{t.question}</div>
+            {t.tools.length > 0 && (
+              <ul className="space-y-1">
+                {t.tools.map((tool) => (
+                  <ToolRow key={tool.call.id} call={tool.call} result={tool.result} />
+                ))}
+              </ul>
+            )}
+            {t.answer && (
+              <article className="rounded-xl border border-border bg-card p-4 sm:p-5">
+                <Markdown text={t.answer} />
+              </article>
+            )}
+          </div>
+        ))}
+
+        {running && (
+          <div role="status" className="space-y-1">
+            {live.map((l) => (
+              <p key={l.call.id} className="flex items-center gap-2 text-sm text-muted-foreground">
+                {l.done ? <Wrench aria-hidden className="size-4" /> : <Spinner />}
+                {TOOL_LABEL[l.call.name] ?? l.call.name}
+                {l.done && !l.ok && <span className="text-danger">failed</span>}
+              </p>
+            ))}
+            {live.every((l) => l.done) && (
+              <p className="flex items-center gap-2 text-sm text-muted-foreground">
+                <Spinner /> Thinking
+              </p>
+            )}
+          </div>
+        )}
+
+        {error && (
+          <Alert tone="negative" title={typeof error === "string" ? undefined : errorTitle(error)}>
+            {typeof error === "string" ? error : error.message}
+          </Alert>
+        )}
+        <div ref={endRef} />
+      </div>
+
+      <form
+        className="sticky bottom-[calc(4rem+env(safe-area-inset-bottom))] z-10 mt-4 flex lg:bottom-0 items-end gap-2 bg-background pb-2 pt-2"
+        onSubmit={(e) => {
+          e.preventDefault();
+          void send(input);
+        }}
+      >
+        <label htmlFor="chat-input" className="sr-only">
+          Ask about your team
+        </label>
+        <textarea
+          id="chat-input"
+          rows={1}
+          value={input}
+          onChange={(e) => setInput(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" && !e.shiftKey) {
+              e.preventDefault();
+              void send(input);
+            }
+          }}
+          placeholder="Ask about your team"
+          disabled={blocked !== null}
+          className="min-h-11 max-h-40 min-w-0 flex-1 resize-y rounded-lg border border-input-strong bg-background px-3 py-2.5 text-[15px] text-foreground outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 disabled:opacity-50"
+        />
+        {running ? (
+          <Button type="button" variant="outline" className="min-h-11 px-4" onClick={() => abort.current?.abort()}>
+            <Square aria-hidden className="mr-1.5 size-4" /> Stop
+          </Button>
+        ) : (
+          <Button type="submit" className="min-h-11 px-4" disabled={!input.trim() || blocked !== null}>
+            <Send aria-hidden className="mr-1.5 size-4" /> Send
+          </Button>
+        )}
+      </form>
+    </div>
+  );
+}
+
+function errorTitle(e: ProviderError): string {
+  switch (e.kind) {
+    case "auth":
+      return "Key rejected";
+    case "credit":
+      return "Out of credit";
+    case "rate":
+      return "Rate limited";
+    case "local-blocked":
+      return "Local server refused";
+    case "network":
+      return "Could not reach the provider";
+    default:
+      return "The provider returned an error";
+  }
+}
+
+function ToolRow({ call, result }: { call: ToolCall; result?: ToolResult }) {
+  const failed = result?.isError;
+  return (
+    <li>
+      <details className="rounded-lg border border-border text-sm">
+        <summary className="flex min-h-11 cursor-pointer items-center gap-2 px-3 text-muted-foreground">
+          <Wrench aria-hidden className="size-4 shrink-0" />
+          <span>{TOOL_LABEL[call.name] ?? call.name}</span>
+          {failed && <span className="text-danger">failed</span>}
+        </summary>
+        <div className="space-y-2 border-t border-border px-3 py-2">
+          <p className="font-mono text-xs text-muted-foreground">
+            {call.name}({JSON.stringify(call.args)})
+          </p>
+          {result && (
+            <pre className="max-h-64 overflow-auto whitespace-pre-wrap break-words font-mono text-xs">{prettyJson(result.content)}</pre>
+          )}
+        </div>
+      </details>
+    </li>
+  );
+}
+
+function prettyJson(s: string): string {
+  try {
+    return JSON.stringify(JSON.parse(s), null, 2);
+  } catch {
+    return s;
+  }
+}
+
+interface Turn {
+  question: string;
+  tools: { call: ToolCall; result?: ToolResult }[];
+  answer: string;
+}
+
+/** Folds the flat provider history into question, tool rows and final answer per user turn. */
+function groupTurns(history: ChatMessage[]): Turn[] {
+  const turns: Turn[] = [];
+  let cur: Turn | null = null;
+  const results = new Map<string, ToolResult>();
+  for (const m of history) if (m.role === "tool") for (const r of m.results) results.set(r.id, r);
+
+  for (const m of history) {
+    if (m.role === "user") {
+      cur = { question: m.text, tools: [], answer: "" };
+      turns.push(cur);
+    } else if (m.role === "assistant" && cur) {
+      for (const c of m.toolCalls ?? []) cur.tools.push({ call: c, result: results.get(c.id) });
+      // Text beside tool calls is the model thinking aloud ("let me check"); only the final message is the answer.
+      if (m.text && !m.toolCalls?.length) cur.answer = m.text;
+    }
+  }
+  return turns;
+}
