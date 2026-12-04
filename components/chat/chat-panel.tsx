@@ -10,18 +10,21 @@ import { loadPlayedChips } from "@/lib/played-chips";
 import type { TeamState } from "@/lib/team-state";
 import { runAgent, type AgentEvent } from "@/lib/llm/agent";
 import { presetFor } from "@/lib/llm/providers";
-import { clearHistory, forgetSettings, loadHistory, loadSettings, saveHistory, saveSettings, trimHistory } from "@/lib/llm/store";
+import { applyProposal, undoApplied, type AppliedRecord, type Proposal } from "@/lib/llm/actions";
+import { suggestQuestions } from "@/lib/llm/suggestions";
+import { clearHistory, forgetSettings, loadApplied, loadHistory, loadSettings, saveApplied, saveHistory, saveSettings, trimHistory } from "@/lib/llm/store";
 import { ProviderError, type ChatMessage, type ProviderConfig, type ToolCall, type ToolResult } from "@/lib/llm/types";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 import { Alert } from "@/components/ui/alert";
 import { ChatSettings } from "./chat-settings";
+import { ActionCard } from "./action-card";
 import { Markdown } from "./markdown";
 
-const STARTERS = [
-  "What changes should I make to my team to improve it?",
-  "What chips should I play and when?",
-  "Which of my players have injury or rotation news?",
+
+const FALLBACK_STARTERS = [
+  { text: "What changes should I make to my team to improve it?", reason: "A review of your squad against the transfer planner" },
+  { text: "What chips should I play and when?", reason: "Values each chip over the rest of the season" },
 ];
 
 const TOOL_LABEL: Record<string, string> = {
@@ -30,6 +33,7 @@ const TOOL_LABEL: Record<string, string> = {
   evaluate_chips: "Evaluated chips",
   get_news: "Read the app's news feed",
   search_news: "Searched the news archive",
+  propose_action: "Prepared a suggested change",
 };
 
 /**
@@ -37,7 +41,7 @@ const TOOL_LABEL: Record<string, string> = {
  * engine context and played chips, so a slide-over (DSI-227) can mount
  * it with a different draft.
  */
-export function ChatPanel({ team }: { team: TeamState | null }) {
+export function ChatPanel({ team, onTeamChange }: { team: TeamState | null; onTeamChange?: (team: TeamState) => void }) {
   const [cfg, setCfg] = useState<ProviderConfig | null>(null);
   const [hydrated, setHydrated] = useState(false);
   const [editing, setEditing] = useState(false);
@@ -50,6 +54,10 @@ export function ChatPanel({ team }: { team: TeamState | null }) {
   const [ctx, setCtx] = useState<EngineContext | null>(null);
   const [ctxError, setCtxError] = useState<string | null>(null);
   const [playedChips, setPlayedChips] = useState<PlayedChip[]>([]);
+  const [applied, setApplied] = useState<Record<string, AppliedRecord>>({});
+  const [ignored, setIgnored] = useState<Set<string>>(new Set());
+  const [actionBusy, setActionBusy] = useState(false);
+  const [actionErrors, setActionErrors] = useState<Record<string, string>>({});
   const abort = useRef<AbortController | null>(null);
   const endRef = useRef<HTMLDivElement>(null);
 
@@ -58,6 +66,7 @@ export function ChatPanel({ team }: { team: TeamState | null }) {
     /* eslint-disable react-hooks/set-state-in-effect */
     setCfg(loadSettings());
     setHistory(loadHistory());
+    setApplied(loadApplied());
     setHydrated(true);
     /* eslint-enable react-hooks/set-state-in-effect */
   }, []);
@@ -134,6 +143,36 @@ export function ChatPanel({ team }: { team: TeamState | null }) {
   );
 
   const turns = useMemo(() => groupTurns(history), [history]);
+
+  // Questions drawn from the user's own squad; free, no model call.
+  const suggestions = useMemo(() => (ctx && team ? suggestQuestions(ctx, team, playedChips) : null), [ctx, team, playedChips]);
+
+  const apply = (proposal: Proposal) => {
+    if (!ctx || !team) return;
+    setActionBusy(true);
+    setActionErrors((e) => ({ ...e, [proposal.id]: "" }));
+    const result = applyProposal(proposal, { ctx, team, playedChips });
+    if (!result.ok) {
+      setActionErrors((e) => ({ ...e, [proposal.id]: result.error }));
+    } else {
+      const next = { ...applied, [proposal.id]: result.value.record };
+      setApplied(next);
+      saveApplied(next);
+      onTeamChange?.(result.value.team);
+    }
+    setActionBusy(false);
+  };
+
+  const undo = (proposalId: string) => {
+    const record = applied[proposalId];
+    if (!record) return;
+    const restored = undoApplied(record);
+    const next = { ...applied };
+    delete next[proposalId];
+    setApplied(next);
+    saveApplied(next);
+    if (restored) onTeamChange?.(restored);
+  };
 
   if (!hydrated) {
     return (
@@ -233,15 +272,26 @@ export function ChatPanel({ team }: { team: TeamState | null }) {
           <div className="rounded-xl border border-border bg-card p-5">
             <h2 className="text-xl font-semibold">Ask about your team</h2>
             <p className="mb-3 mt-1 text-sm text-muted-foreground">
-              Answers use this app&apos;s transfer and chip engines on your squad, plus its news. The chat can advise but cannot change anything.
+              {suggestions
+                ? "Suggested from your squad. Answers use this app's transfer and chip engines and its news."
+                : "Answers use this app's transfer and chip engines on your squad, plus its news."}{" "}
+              The chat can suggest changes; nothing changes until you press Apply.
             </p>
-            <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap">
-              {STARTERS.map((s) => (
-                <Button key={s} variant="outline" className="min-h-11 whitespace-normal px-3 text-left" disabled={blocked !== null} onClick={() => send(s)}>
-                  {s}
-                </Button>
+            <ul className="flex flex-col gap-2">
+              {(suggestions ?? FALLBACK_STARTERS).map((s) => (
+                <li key={s.text}>
+                  <Button
+                    variant="outline"
+                    className="h-auto min-h-11 w-full flex-col items-start gap-0.5 whitespace-normal px-3 py-2 text-left"
+                    disabled={blocked !== null}
+                    onClick={() => send(s.text)}
+                  >
+                    <span className="text-[15px]">{s.text}</span>
+                    <span className="text-sm font-normal text-muted-foreground">{s.reason}</span>
+                  </Button>
+                </li>
               ))}
-            </div>
+            </ul>
           </div>
         )}
 
@@ -260,6 +310,20 @@ export function ChatPanel({ team }: { team: TeamState | null }) {
                 <Markdown text={t.answer} />
               </article>
             )}
+            {t.proposals
+              .filter((p) => !ignored.has(p.id) || applied[p.id])
+              .map((p) => (
+                <ActionCard
+                  key={p.id}
+                  proposal={p}
+                  applied={applied[p.id]}
+                  error={actionErrors[p.id] || undefined}
+                  busy={actionBusy || running}
+                  onApply={() => apply(p)}
+                  onIgnore={() => setIgnored((cur) => new Set(cur).add(p.id))}
+                  onUndo={() => undo(p.id)}
+                />
+              ))}
           </div>
         ))}
 
@@ -379,6 +443,8 @@ interface Turn {
   question: string;
   tools: { call: ToolCall; result?: ToolResult }[];
   answer: string;
+  /** Changes the model offered this turn, from validated propose_action results. */
+  proposals: Proposal[];
 }
 
 /** Folds the flat provider history into question, tool rows and final answer per user turn. */
@@ -390,10 +456,21 @@ function groupTurns(history: ChatMessage[]): Turn[] {
 
   for (const m of history) {
     if (m.role === "user") {
-      cur = { question: m.text, tools: [], answer: "" };
+      cur = { question: m.text, tools: [], answer: "", proposals: [] };
       turns.push(cur);
     } else if (m.role === "assistant" && cur) {
-      for (const c of m.toolCalls ?? []) cur.tools.push({ call: c, result: results.get(c.id) });
+      for (const c of m.toolCalls ?? []) {
+        const result = results.get(c.id);
+        cur.tools.push({ call: c, result });
+        if (c.name === "propose_action" && result && !result.isError) {
+          try {
+            const parsed = JSON.parse(result.content) as { ok?: boolean; proposal?: Proposal };
+            if (parsed.ok && parsed.proposal) cur.proposals.push(parsed.proposal);
+          } catch {
+            /* a malformed result simply shows no card */
+          }
+        }
+      }
       // Text beside tool calls is the model thinking aloud ("let me check"); only the final message is the answer.
       if (m.text && !m.toolCalls?.length) cur.answer = m.text;
     }

@@ -14,7 +14,7 @@ No new tokens except one. Everything uses existing semantic tokens in both theme
 |---|---|---|
 | Ground, card, raised | `--background`, `--card`, `--surface-3` | Answer card on card, user bubble on raised |
 | Text, secondary | `--foreground`, `--muted-foreground` | Secondary text measured at 6.8 to 8.1 (dark), 5.1 to 5.6 (light) |
-| Accent | `--primary` | Send button, active nav, spinner. Nothing else |
+| Accent | `--primary` | Send button, Apply button, active nav, spinner. Nothing else |
 | Web-search source | `--chart-1` (dark `#22d3ee`, light needs the darker `#0e7490` for text) | Marks web results apart from the app feed. Light-theme chip text on `--chart-1` fails at 3.5:1, so use the darker value for text |
 | Warning | `--warning` | The "How far to trust this" box, border only |
 | Danger | `--danger`, `--danger-surface`, `--danger-border` | Provider errors, clear-history confirm |
@@ -32,11 +32,13 @@ Radii: 6px chips, 8px inputs and buttons, 10px cards. Spacing: 8, 16, 24 between
 
 - Reuse: nav (`nav-links.tsx`), `SegmentedControl` if a pick-one appears, Sonner for toasts, `InfoTooltip` / `TapToReveal` for disclosures. No hover-only explanations.
 - New: thread, message, tool row (native `<details>`), answer card, composer, key settings tab. Each is a component with no route assumptions so a slide-over can mount it later (DSI-227).
+- Actions (`action-card.tsx`, `lib/llm/actions.ts`): the model can only call `propose_action`; the card shows title, cost line (`xP - hit - risk = gain`), warnings, then Apply (primary) and Ignore (secondary). Proposals are validated when shown and again at Apply against the draft they were made for. Transfers land in a new draft ("Open in Transfers" link), captain and chip plans edit the current draft in place; both have Undo. Nothing is written to FPL.
+- Starters (`lib/llm/suggestions.ts`): up to four buttons, each a question plus a one-line reason from the user's squad. Deterministic, no model call, shown only once a model is selected.
 - Libraries: none added for layout. Markdown rendering must be sanitised, no raw HTML (XSS exposure of the stored key).
 
 ## States each view has
 
-No key, empty (starter prompts), tool running, streaming (Stop), provider error (401, 429, out of credit, CORS), local server refused (403 with the `OLLAMA_ORIGINS` fix), local model detected (small-model warning), confirm clear history, key settings with model list loaded from the key, provider guessed from the key prefix.
+No key, empty (squad-based starter questions with reasons), proposal shown, applied (Undo, open in Transfers), apply refused (draft changed), undone, tool running, streaming (Stop), provider error (401, 429, out of credit, CORS), local server refused (403 with the `OLLAMA_ORIGINS` fix), local model detected (small-model warning), confirm clear history, key settings with model list loaded from the key, provider guessed from the key prefix.
 
 ## Motion
 

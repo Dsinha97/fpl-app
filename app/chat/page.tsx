@@ -27,7 +27,7 @@ export default function ChatPage() {
       <p className="mb-6 mt-1 text-sm text-zinc-500 dark:text-zinc-400">
         Questions about your squad, answered from this app&apos;s own engines and news.
       </p>
-      <ChatPanel team={team} />
+      <ChatPanel team={team} onTeamChange={setTeam} />
     </main>
   );
 }

@@ -2,6 +2,7 @@
 // else. The API key is never sent to this app's server or to Supabase; it goes
 // only to the provider the user picked.
 
+import type { AppliedRecord } from "./actions";
 import type { ChatMessage, ProviderConfig } from "./types";
 
 const SETTINGS_KEY = "fpl-chat-settings-v1";
@@ -56,4 +57,31 @@ export function saveHistory(messages: ChatMessage[]): void {
 
 export function clearHistory(): void {
   localStorage.removeItem(HISTORY_KEY);
+}
+
+// ---------------------------------------------------------------- applied actions
+
+const APPLIED_KEY = "fpl-chat-applied-v1";
+const APPLIED_CAP = 30;
+
+/** Proposals the user has applied, with what is needed to undo each. Keyed by proposal id. */
+export function loadApplied(): Record<string, AppliedRecord> {
+  try {
+    const raw = localStorage.getItem(APPLIED_KEY);
+    const v = raw ? (JSON.parse(raw) as Record<string, AppliedRecord>) : {};
+    return v && typeof v === "object" ? v : {};
+  } catch {
+    return {};
+  }
+}
+
+export function saveApplied(all: Record<string, AppliedRecord>): void {
+  const kept = Object.values(all)
+    .sort((a, b) => a.at.localeCompare(b.at))
+    .slice(-APPLIED_CAP);
+  try {
+    localStorage.setItem(APPLIED_KEY, JSON.stringify(Object.fromEntries(kept.map((r) => [r.proposalId, r]))));
+  } catch {
+    /* storage full or blocked */
+  }
 }

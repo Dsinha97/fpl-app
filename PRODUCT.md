@@ -25,7 +25,8 @@ A separate `/chat` page in the main nav, and a tab on phones. Page only for v1. 
 - Show what the assistant looked at (tool rows), so the answer can be checked.
 - News from the app's feed and news from web search are labelled apart.
 - The key stays on this device. The interface says so plainly and has a one-click "Forget key".
-- Read-only: it recommends, it never changes a draft.
+- It advises; it changes nothing on its own. A change is offered as a card, and only the user's Apply edits a draft in this app. Nothing is ever written to FPL. Every applied change can be undone.
+- Starter questions come from the user's own squad (availability, captain doubt, free transfers, an unused chip closing soon), are computed without a model call, and appear only once a model is selected.
 
 ## Must not look like
 

@@ -13,6 +13,7 @@ import {
   type PlayedChip,
 } from "../chip-plan";
 import { runChipEngine } from "../chips";
+import { describe, specFromArgs } from "./actions";
 import type { EngineContext } from "../engine-context";
 import { confidentEntities, dedupeByUrl, type NewsRow } from "../news-feed";
 import { squadBank } from "../squad-budget";
@@ -99,6 +100,7 @@ const getSquad: ToolDef = {
         const row = ctx.rowById.get(pick.playerId);
         const scored = ctx.scoredById.get(pick.playerId);
         return {
+          id: pick.playerId,
           name: nameOf(ctx, pick.playerId),
           position: row ? POSITION[row.element_type] : null,
           club: scored?.teamShort ?? null,
@@ -190,7 +192,7 @@ const planTransfers: ToolDef = {
     const stepOut = (s: TransferPathStep) => ({
       gameweek: s.event,
       chip: chipLabel(s.chip),
-      moves: s.moves.map((m) => ({ out: nameOf(ctx, m.outId), in: nameOf(ctx, m.inId) })),
+      moves: s.moves.map((m) => ({ out: nameOf(ctx, m.outId), in: nameOf(ctx, m.inId), out_id: m.outId, in_id: m.inId })),
       free_transfers_before: s.freeTransfersBefore,
       free_transfers_after: s.freeTransfersAfter,
       terms: {
@@ -442,7 +444,47 @@ const searchNews: ToolDef = {
   },
 };
 
-export const TOOLS: ToolDef[] = [getSquad, planTransfers, evaluateChips, getNews, searchNews];
+// -------------------------------------------------------------- propose_action
+
+const proposeAction: ToolDef = {
+  name: "propose_action",
+  description:
+    "Offer the user a change to their squad as a card with an Apply button. You cannot apply anything: the user decides. Validated against the squad rules before it is shown. Only propose a change you have already grounded in plan_transfers (use its out_id and in_id), evaluate_chips, or get_squad. kind 'transfers': moves [{out, in}] (player ids or exact names; saved as a new draft). kind 'captain': captain, optional vice_captain. kind 'chip': chip (bboost, 3xc, freehit, wildcard) and gameweek (pins it in the plan; does not activate it on FPL). One proposal per call; at most one per answer unless the user asked for alternatives. If it returns an error, say what was wrong and do not retry with invented values.",
+  parameters: {
+    type: "object",
+    properties: {
+      kind: { type: "string", enum: ["transfers", "captain", "chip"] },
+      moves: {
+        type: "array",
+        items: {
+          type: "object",
+          properties: { out: { description: "Squad player id or name" }, in: { description: "Incoming player id or name" } },
+          required: ["out", "in"],
+        },
+      },
+      captain: { description: "Squad player id or name" },
+      vice_captain: { description: "Squad player id or name" },
+      chip: { type: "string", enum: ["bboost", "3xc", "freehit", "wildcard"] },
+      gameweek: { type: "integer" },
+    },
+    required: ["kind"],
+    additionalProperties: false,
+  },
+  async run(args, { ctx, team, playedChips }) {
+    const env = { ctx, team, playedChips };
+    const spec = specFromArgs(args, env);
+    if (!spec.ok) return { ok: false, error: spec.error };
+    const checked = describe(spec.value, env);
+    if (!checked.ok) return { ok: false, error: checked.error };
+    return {
+      ok: true,
+      proposal: { id: crypto.randomUUID(), ...checked.value },
+      note: "A card with an Apply button is now shown to the user. Nothing has been changed. Say in one line what it would do and that they can apply or ignore it.",
+    };
+  },
+};
+
+export const TOOLS: ToolDef[] = [getSquad, planTransfers, evaluateChips, getNews, searchNews, proposeAction];
 
 export function toolByName(name: string): ToolDef | undefined {
   return TOOLS.find((t) => t.name === name);
