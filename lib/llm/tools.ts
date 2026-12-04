@@ -52,6 +52,9 @@ export interface ToolDef {
 export const XP_MODEL_CAVEAT =
   "The xP model has not met its accuracy gate (DSI-186) and has no current-season form term. Treat these numbers as estimates, not forecasts.";
 
+/** The same caveat in a sentence for Lite mode's code-written answers. Carries no figures. */
+export const XP_MODEL_CAVEAT_SHORT = "These are estimates, not forecasts. The projection model has not met its accuracy gate and has no current-season form term.";
+
 const POSITION: Record<number, string> = { 1: "GKP", 2: "DEF", 3: "MID", 4: "FWD" };
 const round = (n: number, dp = 2) => Math.round(n * 10 ** dp) / 10 ** dp;
 const money = (tenths: number) => round(tenths / 10, 1);

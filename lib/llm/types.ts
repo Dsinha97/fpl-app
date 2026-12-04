@@ -10,6 +10,16 @@ export interface ProviderConfig {
   /** Only for `openai-compatible`: the base URL up to and including /v1. */
   baseUrl?: string;
   model: string;
+  /** Lite mode (lite.ts): code runs the engines and writes the facts; the model only adds the plain-words part. For small local models. */
+  lite?: boolean;
+}
+
+/** Per-call knobs. Full mode sends none; Lite mode sets all three. */
+export interface ChatOptions {
+  temperature?: number;
+  maxTokens?: number;
+  /** Turn thinking off where the server supports it (Ollama's reasoning_effort). Thinking can use the whole output budget and return an empty answer. */
+  reasoning?: "off";
 }
 
 export interface ToolCall {

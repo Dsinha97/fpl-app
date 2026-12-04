@@ -35,6 +35,8 @@ export function ChatSettings({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [guessed, setGuessed] = useState<string | null>(null);
+  const [lite, setLite] = useState(initial?.lite ?? false);
+  const liteTouched = useRef(initial?.lite !== undefined);
   const run = useRef(0);
 
   const custom = preset.id === "custom";
@@ -98,6 +100,13 @@ export function ChatSettings({
 
   const small = /(?:^|[^a-z0-9.])e?(?:0\.5|1|1\.5|2|3|4)b\b/i.test(model) && !/-cloud$/i.test(model);
 
+  // A small model picked for the first time starts in Lite mode; once the user has chosen, their choice stays.
+  useEffect(() => {
+    if (small && !liteTouched.current) {
+      setLite(true);
+    }
+  }, [small]);
+
   return (
     <form
       className="space-y-4"
@@ -109,6 +118,7 @@ export function ChatSettings({
           apiKey: apiKey.trim(),
           baseUrl: preset.kind === "openai-compatible" ? effectiveUrl : undefined,
           model,
+          lite,
         });
       }}
     >
@@ -207,9 +217,28 @@ export function ChatSettings({
         </select>
       </div>
 
-      {small && (
+      <div className="flex items-start gap-3">
+        <input
+          id="chat-lite"
+          type="checkbox"
+          checked={lite}
+          onChange={(e) => {
+            liteTouched.current = true;
+            setLite(e.target.checked);
+          }}
+          className="mt-1 size-5 shrink-0"
+        />
+        <label htmlFor="chat-lite" className="text-sm">
+          <span className="font-medium">Lite mode</span>, for small local models.
+          <span className="block text-muted-foreground">
+            The app runs its own engines and writes the answer itself; the model only adds a few plain words. It answers transfer, chip, news and squad questions, one at a time,
+            and never needs tool calling.
+          </span>
+        </label>
+      </div>
+      {small && !lite && (
         <Alert tone="warning" title="Small local model">
-          Models this size often fail at tool calling, which this chat depends on. Expect wrong or empty answers; a larger model works far better.
+          Models this size often fail at tool calling, which the full chat depends on. Expect wrong or empty answers, or turn on Lite mode.
         </Alert>
       )}
       {error && (

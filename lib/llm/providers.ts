@@ -8,6 +8,7 @@
 import {
   ProviderError,
   type ChatMessage,
+  type ChatOptions,
   type ChatTurn,
   type ProviderConfig,
   type ProviderKind,
@@ -253,14 +254,15 @@ export async function chatTurn(
   messages: ChatMessage[],
   tools: ToolSpec[],
   signal?: AbortSignal,
+  opts?: ChatOptions,
 ): Promise<ChatTurn> {
   switch (cfg.kind) {
     case "anthropic":
-      return anthropicTurn(cfg, system, messages, tools, signal);
+      return anthropicTurn(cfg, system, messages, tools, signal, opts);
     case "gemini":
-      return geminiTurn(cfg, system, messages, tools, signal);
+      return geminiTurn(cfg, system, messages, tools, signal, opts);
     default:
-      return openaiTurn(cfg, system, messages, tools, signal);
+      return openaiTurn(cfg, system, messages, tools, signal, opts);
   }
 }
 
@@ -305,6 +307,7 @@ async function anthropicTurn(
   messages: ChatMessage[],
   tools: ToolSpec[],
   signal?: AbortSignal,
+  opts?: ChatOptions,
 ): Promise<ChatTurn> {
   const wire = messages.map((m) => {
     if (m.role === "user") return { role: "user", content: m.text };
@@ -331,7 +334,8 @@ async function anthropicTurn(
     signal,
     body: JSON.stringify({
       model: cfg.model,
-      max_tokens: 4096,
+      max_tokens: opts?.maxTokens ?? 4096,
+      ...(opts?.temperature !== undefined ? { temperature: opts.temperature } : {}),
       // The system prompt and tool list are identical on every call of every turn, so mark them
       // cacheable: the provider reads them back at a fraction of the cost and latency.
       system: [{ type: "text", text: system, cache_control: { type: "ephemeral" } }],
@@ -369,6 +373,7 @@ async function openaiTurn(
   messages: ChatMessage[],
   tools: ToolSpec[],
   signal?: AbortSignal,
+  opts?: ChatOptions,
 ): Promise<ChatTurn> {
   const wire: unknown[] = [{ role: "system", content: system }];
   for (const m of messages) {
@@ -404,10 +409,14 @@ async function openaiTurn(
     body: JSON.stringify({
       model: cfg.model,
       messages: wire,
-      tools: tools.map((t) => ({
-        type: "function",
-        function: { name: t.name, description: t.description, parameters: t.parameters },
-      })),
+      // An empty tools array is rejected by some servers, so send the key only when there are tools.
+      ...(tools.length > 0
+        ? { tools: tools.map((t) => ({ type: "function", function: { name: t.name, description: t.description, parameters: t.parameters } })) }
+        : {}),
+      ...(opts?.temperature !== undefined ? { temperature: opts.temperature } : {}),
+      ...(opts?.maxTokens !== undefined ? { max_tokens: opts.maxTokens } : {}),
+      // Only for a local or custom server: the official OpenAI API rejects "none" on non-reasoning models.
+      ...(opts?.reasoning === "off" && cfg.kind === "openai-compatible" ? { reasoning_effort: "none" } : {}),
     }),
   })) as {
     choices: {
@@ -449,6 +458,7 @@ async function geminiTurn(
   messages: ChatMessage[],
   tools: ToolSpec[],
   signal?: AbortSignal,
+  opts?: ChatOptions,
 ): Promise<ChatTurn> {
   const contents: unknown[] = [];
   for (const m of messages) {
@@ -478,15 +488,27 @@ async function geminiTurn(
     body: JSON.stringify({
       systemInstruction: { parts: [{ text: system }] },
       contents,
-      tools: [
-        {
-          functionDeclarations: tools.map((t) => ({
-            name: t.name,
-            description: t.description,
-            parameters: geminiSchema(t.parameters),
-          })),
-        },
-      ],
+      ...(tools.length > 0
+        ? {
+            tools: [
+              {
+                functionDeclarations: tools.map((t) => ({
+                  name: t.name,
+                  description: t.description,
+                  parameters: geminiSchema(t.parameters),
+                })),
+              },
+            ],
+          }
+        : {}),
+      ...(opts?.temperature !== undefined || opts?.maxTokens !== undefined
+        ? {
+            generationConfig: {
+              ...(opts?.temperature !== undefined ? { temperature: opts.temperature } : {}),
+              ...(opts?.maxTokens !== undefined ? { maxOutputTokens: opts.maxTokens } : {}),
+            },
+          }
+        : {}),
     }),
   })) as {
     candidates?: {

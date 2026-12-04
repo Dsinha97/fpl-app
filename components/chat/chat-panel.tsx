@@ -11,6 +11,7 @@ import { listDrafts } from "@/lib/drafts";
 import type { TeamState } from "@/lib/team-state";
 import { runAgent, type AgentEvent } from "@/lib/llm/agent";
 import type { Finding } from "@/lib/llm/checks";
+import { runLite } from "@/lib/llm/lite";
 import { presetFor } from "@/lib/llm/providers";
 import { applyProposal, undoApplied, type AppliedRecord, type Proposal } from "@/lib/llm/actions";
 import { suggestQuestions } from "@/lib/llm/suggestions";
@@ -137,7 +138,7 @@ export function ChatPanel({ team, onTeamChange }: { team: TeamState | null; onTe
       const controller = new AbortController();
       abort.current = controller;
       try {
-        const produced = await runAgent({
+        const produced = await (cfg.lite ? runLite : runAgent)({
           cfg,
           history: base,
           env: { ctx, team, playedChips, client: supabase },
@@ -247,6 +248,7 @@ export function ChatPanel({ team, onTeamChange }: { team: TeamState | null; onTe
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2 text-sm text-muted-foreground">
         <p>
           <span className="font-mono">{cfg.model}</span> · {presetFor(cfg).label}
+          {cfg.lite ? " · Lite mode" : null}
           {team && drafts.length <= 1 ? <> · squad: {team.name}</> : null}
         </p>
         {team && drafts.length > 1 && (
@@ -419,13 +421,15 @@ export function ChatPanel({ team, onTeamChange }: { team: TeamState | null; onTe
         )}
 
         {findings.length > 0 && !running && (
-          <Alert tone="warning" title="Check this answer against the tool results">
+          <Alert tone="warning" title={findings.every((f) => f.kind.startsWith("narration")) ? "Plain-words part" : "Check this answer against the tool results"}>
             <ul className="list-disc pl-5">
               {findings.map((f) => (
                 <li key={f.kind}>{f.detail}</li>
               ))}
             </ul>
-            <p className="mt-1">These are automatic checks and can be wrong. Open the tool rows above to compare.</p>
+            {!findings.every((f) => f.kind.startsWith("narration")) && (
+              <p className="mt-1">These are automatic checks and can be wrong. Open the tool rows above to compare.</p>
+            )}
           </Alert>
         )}
 

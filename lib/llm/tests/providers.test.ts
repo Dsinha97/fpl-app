@@ -175,6 +175,43 @@ test("anthropic: a call with no tools still sends cleanly", async () => {
   assert.deepEqual(sent[0].body?.tools, []);
 });
 
+// ------------------------------------------------------------ call options
+
+test("options: a local server gets temperature, max_tokens and reasoning_effort none; empty tools are omitted", async () => {
+  const sent = stubFetch(() => ok({ choices: [{ message: { content: "ok" } }] }));
+  await chatTurn(local, "s", [{ role: "user", text: "q" }], [], undefined, { temperature: 0.2, maxTokens: 350, reasoning: "off" });
+  const b = sent[0].body as Record<string, unknown>;
+  assert.equal(b.temperature, 0.2);
+  assert.equal(b.max_tokens, 350);
+  assert.equal(b.reasoning_effort, "none");
+  assert.equal("tools" in b, false);
+});
+
+test("options: the official OpenAI API never gets reasoning_effort none", async () => {
+  const sent = stubFetch(() => ok({ choices: [{ message: { content: "ok" } }] }));
+  await chatTurn(openai, "s", [{ role: "user", text: "q" }], [], undefined, { reasoning: "off", temperature: 0.2 });
+  assert.equal("reasoning_effort" in (sent[0].body as object), false);
+});
+
+test("options: no options means no extra keys (full mode is unchanged)", async () => {
+  const sent = stubFetch(() => ok({ choices: [{ message: { content: "ok" } }] }));
+  await chatTurn(local, "s", [{ role: "user", text: "q" }], TOOLS);
+  const b = sent[0].body as Record<string, unknown>;
+  for (const k of ["temperature", "max_tokens", "reasoning_effort"]) assert.equal(k in b, false, k);
+  assert.equal(Array.isArray(b.tools), true);
+});
+
+test("options: anthropic and gemini take temperature and a token limit", async () => {
+  let sent = stubFetch(() => ok({ content: [{ type: "text", text: "ok" }] }));
+  await chatTurn(anthropic, "s", [{ role: "user", text: "q" }], [], undefined, { temperature: 0.2, maxTokens: 350 });
+  assert.equal(sent[0].body?.max_tokens, 350);
+  assert.equal(sent[0].body?.temperature, 0.2);
+  sent = stubFetch(() => ok({ candidates: [{ content: { parts: [{ text: "ok" }] } }] }));
+  await chatTurn(gemini, "s", [{ role: "user", text: "q" }], [], undefined, { temperature: 0.2, maxTokens: 350 });
+  assert.deepEqual(sent[0].body?.generationConfig, { temperature: 0.2, maxOutputTokens: 350 });
+  assert.equal("tools" in (sent[0].body as object), false);
+});
+
 // ------------------------------------------------------------------ retries
 
 function fastRetries() {
