@@ -14,6 +14,7 @@ import {
 } from "../chip-plan";
 import { runChipEngine } from "../chips";
 import { describe, specFromArgs } from "./actions";
+import { checkProposal, recordChips, recordPlan, recordSquad, type Grounding } from "./grounding";
 import type { EngineContext } from "../engine-context";
 import { confidentEntities, dedupeByUrl, type NewsRow } from "../news-feed";
 import { squadBank } from "../squad-budget";
@@ -29,6 +30,8 @@ export interface ToolEnv {
   /** Chips FPL's own history reports played, for this squad's entry. Empty when unknown. */
   playedChips: PlayedChip[];
   client: SupabaseClient;
+  /** What the engines have returned this turn. propose_action refuses anything outside it. */
+  grounding: Grounding;
 }
 
 export interface ToolDef {
@@ -90,7 +93,8 @@ const getSquad: ToolDef = {
   description:
     "The squad being discussed: players with position, club, price, projected points over the next 5 gameweeks, availability and any injury news; captain, vice captain, bank, free transfers and any active chip. Call this first when you need to refer to specific players.",
   parameters: { type: "object", properties: {}, additionalProperties: false },
-  async run(_args, { ctx, team, playedChips }) {
+  async run(_args, { ctx, team, playedChips, grounding }) {
+    recordSquad(grounding);
     const bank = squadBank(team, (id) => ctx.rowById.get(id)?.now_cost ?? undefined);
     const ft = freeTransfersDisplay(team, ctx.nextEvent);
     return {
@@ -142,7 +146,7 @@ const planTransfers: ToolDef = {
     },
     additionalProperties: false,
   },
-  async run(args, { ctx, team, playedChips }) {
+  async run(args, { ctx, team, playedChips, grounding }) {
     const horizon = horizonArg(args.horizon);
     const freeTransfers = Number.isFinite(Number(args.free_transfers)) && args.free_transfers !== undefined
       ? Math.max(0, Math.floor(Number(args.free_transfers)))
@@ -189,6 +193,16 @@ const planTransfers: ToolDef = {
     });
 
     const best = result.recommended;
+    recordPlan(
+      grounding,
+      best
+        ? {
+            openingMoves: best.openingMove.moves,
+            openingChip: best.openingMove.chip,
+            steps: best.steps.map((s) => ({ event: s.event, chip: s.chip })),
+          }
+        : null,
+    );
     const stepOut = (s: TransferPathStep) => ({
       gameweek: s.event,
       chip: chipLabel(s.chip),
@@ -232,7 +246,7 @@ const evaluateChips: ToolDef = {
   description:
     "Runs the app's chip engine on the squad: for each chip (Wildcard, Free Hit, Bench Boost, Triple Captain) its available window, the best gameweeks with the value of each (xP with the chip minus xP without), chips already played, and a schedule. Blocked chips and gameweeks say why. Use for 'what chips should I play' questions.",
   parameters: { type: "object", properties: {}, additionalProperties: false },
-  async run(_args, { ctx, team, playedChips }) {
+  async run(_args, { ctx, team, playedChips, grounding }) {
     if (team.players.length !== ctx.rules.squadSize) {
       return { error: `The squad has ${team.players.length} players, not ${ctx.rules.squadSize}. Chips can only be valued for a full squad.` };
     }
@@ -250,6 +264,22 @@ const evaluateChips: ToolDef = {
       windowEnd: ctx.lastEvent,
       playedChips,
     });
+
+    // Everything the engine puts in front of the model is a chip and gameweek it may propose.
+    recordChips(grounding, [
+      ...(["bboost", "3xc", "freehit", "wildcard"] as const).flatMap((chip) =>
+        result.valuationsByChip[chip]
+          .filter((v) => v.blocked === null)
+          .slice()
+          .sort((a, b) => b.gain - a.gain)
+          .slice(0, 3)
+          .map((v) => ({ chip, event: v.event })),
+      ),
+      ...result.schedules.flatMap((h) => [
+        ...(h.oneOff?.entries ?? []).map((e) => ({ chip: e.chip, event: e.event })),
+        ...(h.wildcard ? [{ chip: "wildcard" as const, event: h.wildcard.event }] : []),
+      ]),
+    ]);
 
     const top = (chip: keyof typeof result.valuationsByChip, n = 3) =>
       result.valuationsByChip[chip]
@@ -470,10 +500,12 @@ const proposeAction: ToolDef = {
     required: ["kind"],
     additionalProperties: false,
   },
-  async run(args, { ctx, team, playedChips }) {
+  async run(args, { ctx, team, playedChips, grounding }) {
     const env = { ctx, team, playedChips };
     const spec = specFromArgs(args, env);
     if (!spec.ok) return { ok: false, error: spec.error };
+    const ungrounded = checkProposal(spec.value, grounding);
+    if (ungrounded) return { ok: false, error: ungrounded };
     const checked = describe(spec.value, env);
     if (!checked.ok) return { ok: false, error: checked.error };
     return {

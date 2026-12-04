@@ -22,6 +22,7 @@ front end on Cloudflare, Supabase Postgres + Edge Functions behind it.
 npm run dev          # Next dev server (Turbopack)
 npx tsc --noEmit     # typecheck — run before every commit
 npm run lint         # eslint
+npm run test:llm     # AI chat: loop, provider adapters, grounding, golden answer checks
 npm run build        # static export to out/ — must pass before pushing
 ```
 

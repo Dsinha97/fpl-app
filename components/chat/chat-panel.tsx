@@ -10,6 +10,7 @@ import { loadPlayedChips } from "@/lib/played-chips";
 import { listDrafts } from "@/lib/drafts";
 import type { TeamState } from "@/lib/team-state";
 import { runAgent, type AgentEvent } from "@/lib/llm/agent";
+import type { Finding } from "@/lib/llm/checks";
 import { presetFor } from "@/lib/llm/providers";
 import { applyProposal, undoApplied, type AppliedRecord, type Proposal } from "@/lib/llm/actions";
 import { suggestQuestions } from "@/lib/llm/suggestions";
@@ -51,6 +52,7 @@ export function ChatPanel({ team, onTeamChange }: { team: TeamState | null; onTe
   const [running, setRunning] = useState(false);
   const [live, setLive] = useState<{ call: ToolCall; done: boolean; ok: boolean }[]>([]);
   const [error, setError] = useState<ProviderError | string | null>(null);
+  const [findings, setFindings] = useState<Finding[]>([]);
   const [confirmClear, setConfirmClear] = useState(false);
   const [ctx, setCtx] = useState<EngineContext | null>(null);
   const [ctxError, setCtxError] = useState<string | null>(null);
@@ -122,6 +124,7 @@ export function ChatPanel({ team, onTeamChange }: { team: TeamState | null; onTe
       const prompt = text.trim();
       if (!prompt || !cfg || !ctx || !team || running) return;
       setError(null);
+      setFindings([]);
       setInput("");
       const base: ChatMessage[] = [...trimHistory(history), { role: "user", text: prompt }];
       setHistory(base);
@@ -136,12 +139,17 @@ export function ChatPanel({ team, onTeamChange }: { team: TeamState | null; onTe
           history: base,
           env: { ctx, team, playedChips, client: supabase },
           signal: controller.signal,
-          onEvent: (e: AgentEvent) =>
+          onEvent: (e: AgentEvent) => {
+            if (e.type === "check") {
+              setFindings(e.findings);
+              return;
+            }
             setLive((cur) =>
               e.type === "tool-start"
                 ? [...cur, { call: e.call, done: false, ok: true }]
                 : cur.map((r) => (r.call.id === e.call.id ? { ...r, done: true, ok: e.ok } : r)),
-            ),
+            );
+          },
         });
         const next = [...base, ...produced];
         setHistory(next);
@@ -399,6 +407,17 @@ export function ChatPanel({ team, onTeamChange }: { team: TeamState | null; onTe
               </p>
             )}
           </div>
+        )}
+
+        {findings.length > 0 && !running && (
+          <Alert tone="warning" title="Check this answer against the tool results">
+            <ul className="list-disc pl-5">
+              {findings.map((f) => (
+                <li key={f.kind}>{f.detail}</li>
+              ))}
+            </ul>
+            <p className="mt-1">These are automatic checks and can be wrong. Open the tool rows above to compare.</p>
+          </Alert>
         )}
 
         {error && (

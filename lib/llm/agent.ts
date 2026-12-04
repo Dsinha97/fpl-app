@@ -2,8 +2,10 @@
 // read-only tools to call, this executes them against the app's own engines and
 // feeds the results back until the model answers in text.
 
+import { checkAnswer, type Finding } from "./checks";
+import { newGrounding } from "./grounding";
 import { chatTurn } from "./providers";
-import { TOOLS, toolByName, type ToolEnv } from "./tools";
+import { TOOLS, type ToolDef, type ToolEnv } from "./tools";
 import { ProviderError, type ChatMessage, type ProviderConfig, type ToolCall } from "./types";
 
 export const SYSTEM_PROMPT = `You are the analyst inside FPL Decision, a Fantasy Premier League decision-support app. You advise one manager about their own squad. You cannot change anything yourself. You can offer a change as a card with propose_action; only the user can apply it, and applying only edits a draft inside this app, never their FPL team. Never say you have made, applied or played anything.
@@ -28,7 +30,9 @@ Style
 
 export type AgentEvent =
   | { type: "tool-start"; call: ToolCall }
-  | { type: "tool-end"; call: ToolCall; ok: boolean; ms: number };
+  | { type: "tool-end"; call: ToolCall; ok: boolean; ms: number }
+  /** Heuristic findings on the final answer (see checks.ts). Sent only when there are some. */
+  | { type: "check"; findings: Finding[] };
 
 const MAX_STEPS = 6;
 /** A tool result the model reads is capped so one large payload cannot blow the context. */
@@ -41,20 +45,33 @@ const RESULT_CAP = 14_000;
 export async function runAgent(opts: {
   cfg: ProviderConfig;
   history: ChatMessage[];
-  env: ToolEnv;
+  /** The grounding record is created here, fresh for every turn. */
+  env: Omit<ToolEnv, "grounding">;
   signal?: AbortSignal;
   onEvent?: (e: AgentEvent) => void;
+  /** Injection points for tests. Production uses the real provider call and tool list. */
+  chat?: typeof chatTurn;
+  tools?: ToolDef[];
 }): Promise<ChatMessage[]> {
-  const { cfg, env, signal, onEvent } = opts;
+  const { cfg, signal, onEvent } = opts;
+  const chat = opts.chat ?? chatTurn;
+  const tools = opts.tools ?? TOOLS;
+  const env: ToolEnv = { ...opts.env, grounding: newGrounding() };
   const produced: ChatMessage[] = [];
-  const specs = TOOLS.map((t) => ({ name: t.name, description: t.description, parameters: t.parameters }));
+  const specs = tools.map((t) => ({ name: t.name, description: t.description, parameters: t.parameters }));
+
+  const finish = (): ChatMessage[] => {
+    const findings = checkTurn(opts.history, produced);
+    if (findings.length > 0) onEvent?.({ type: "check", findings });
+    return produced;
+  };
 
   for (let step = 0; step < MAX_STEPS; step++) {
-    const turn = await chatTurn(cfg, SYSTEM_PROMPT, [...opts.history, ...produced], specs, signal);
+    const turn = await chat(cfg, SYSTEM_PROMPT, [...opts.history, ...produced], specs, signal);
     produced.push({ role: "assistant", text: turn.text, toolCalls: turn.toolCalls, raw: turn.raw });
     if (turn.toolCalls.length === 0) {
       if (!turn.text) throw new ProviderError("server", "The model returned an empty answer. Try again or pick another model.");
-      return produced;
+      return finish();
     }
 
     const results = [];
@@ -62,7 +79,7 @@ export async function runAgent(opts: {
       if (signal?.aborted) throw new ProviderError("aborted", "Stopped.");
       onEvent?.({ type: "tool-start", call });
       const started = performance.now();
-      const tool = toolByName(call.name);
+      const tool = tools.find((t) => t.name === call.name);
       let content: string;
       let ok = true;
       try {
@@ -82,7 +99,7 @@ export async function runAgent(opts: {
   }
 
   // Ran out of steps: ask once more with no tools offered so the user still gets an answer.
-  const final = await chatTurn(
+  const final = await chat(
     cfg,
     `${SYSTEM_PROMPT}\n\nYou have used all tool calls for this turn. Answer now from the results you already have, and say what you could not check.`,
     [...opts.history, ...produced],
@@ -90,5 +107,19 @@ export async function runAgent(opts: {
     signal,
   );
   produced.push({ role: "assistant", text: final.text, raw: final.raw });
-  return produced;
+  return finish();
+}
+
+/** Runs the answer checks over what this turn produced. */
+function checkTurn(history: ChatMessage[], produced: ChatMessage[]): Finding[] {
+  const last = produced[produced.length - 1];
+  if (!last || last.role !== "assistant") return [];
+  const calls = produced.flatMap((m) => (m.role === "assistant" ? (m.toolCalls ?? []) : []));
+  const lastUser = [...history].reverse().find((m) => m.role === "user");
+  return checkAnswer({
+    answer: last.text,
+    toolsCalled: calls.map((c) => c.name),
+    toolResults: produced.flatMap((m) => (m.role === "tool" ? m.results.map((r) => r.content) : [])),
+    context: [lastUser?.role === "user" ? lastUser.text : "", ...calls.map((c) => JSON.stringify(c.args))],
+  });
 }
