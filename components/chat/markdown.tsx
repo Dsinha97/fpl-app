@@ -4,8 +4,8 @@ import type { ReactNode } from "react";
  * A small markdown renderer that builds React elements and never sets HTML.
  * Model output is untrusted and the page holds the user's API key in storage,
  * so there is no dangerouslySetInnerHTML anywhere in the chat. Supports what
- * answers use: headings, paragraphs, flat lists, bold, italic, inline code and
- * http(s) links. Anything else renders as plain text.
+ * answers use: headings, paragraphs, flat lists, simple tables, bold, italic, inline
+ * code and http(s) links. Anything else renders as plain text.
  */
 
 const INLINE = /(\*\*[^*]+\*\*|`[^`]+`|\[[^\]]+\]\(https?:\/\/[^\s)]+\)|\*[^*\s][^*]*\*)/g;
@@ -40,6 +40,20 @@ function inline(text: string, keyBase: string): ReactNode[] {
   });
 }
 
+function cells(line: string): string[] {
+  return line.trim().replace(/^\|/, "").replace(/\|$/, "").split("|").map((c) => c.trim());
+}
+
+/** A header row followed by a separator row such as `|---|:--:|`. */
+function isTableStart(lines: string[], i: number): boolean {
+  const sep = lines[i + 1];
+  return (
+    lines[i].trim().startsWith("|") &&
+    sep !== undefined &&
+    /^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?\s*$/.test(sep)
+  );
+}
+
 export function Markdown({ text }: { text: string }) {
   const blocks: ReactNode[] = [];
   const lines = text.replace(/\r\n/g, "\n").split("\n");
@@ -61,6 +75,45 @@ export function Markdown({ text }: { text: string }) {
         </h3>,
       );
       i++;
+      continue;
+    }
+
+    if (isTableStart(lines, i)) {
+      const head = cells(lines[i]);
+      const align = cells(lines[i + 1]).map((c) => (/^:-*:$/.test(c) ? "center" : /-:$/.test(c) ? "right" : "left"));
+      i += 2;
+      const rows: string[][] = [];
+      while (i < lines.length && lines[i].trim().startsWith("|")) {
+        rows.push(cells(lines[i]));
+        i++;
+      }
+      const k = n++;
+      blocks.push(
+        <div key={k} className="mt-3 overflow-x-auto first:mt-0">
+          <table className="w-full border-collapse text-sm">
+            <thead>
+              <tr className="border-b border-border">
+                {head.map((h, c) => (
+                  <th key={c} className="px-2 py-1.5 font-semibold" style={{ textAlign: align[c] ?? "left" }}>
+                    {inline(h, `th${k}-${c}`)}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((r, ri) => (
+                <tr key={ri} className="border-b border-border/60 last:border-0">
+                  {head.map((_, c) => (
+                    <td key={c} className="px-2 py-1.5 tabular-nums" style={{ textAlign: align[c] ?? "left" }}>
+                      {inline(r[c] ?? "", `td${k}-${ri}-${c}`)}
+                    </td>
+                  ))}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>,
+      );
       continue;
     }
 
@@ -90,6 +143,7 @@ export function Markdown({ text }: { text: string }) {
       i < lines.length &&
       lines[i].trim() !== "" &&
       !/^(#{1,4})\s+/.test(lines[i]) &&
+      !isTableStart(lines, i) &&
       !bullet.test(lines[i]) &&
       !numbered.test(lines[i])
     ) {

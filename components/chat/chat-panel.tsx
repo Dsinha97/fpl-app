@@ -7,6 +7,7 @@ import { supabase } from "@/lib/supabase/client";
 import { loadEngineContext, type EngineContext } from "@/lib/engine-context";
 import type { PlayedChip } from "@/lib/chip-plan";
 import { loadPlayedChips } from "@/lib/played-chips";
+import { listDrafts } from "@/lib/drafts";
 import type { TeamState } from "@/lib/team-state";
 import { runAgent, type AgentEvent } from "@/lib/llm/agent";
 import { presetFor } from "@/lib/llm/providers";
@@ -58,8 +59,27 @@ export function ChatPanel({ team, onTeamChange }: { team: TeamState | null; onTe
   const [ignored, setIgnored] = useState<Set<string>>(new Set());
   const [actionBusy, setActionBusy] = useState(false);
   const [actionErrors, setActionErrors] = useState<Record<string, string>>({});
+  const [drafts, setDrafts] = useState<TeamState[]>([]);
+  const [pendingSquad, setPendingSquad] = useState<TeamState | null>(null);
   const abort = useRef<AbortController | null>(null);
   const endRef = useRef<HTMLDivElement>(null);
+
+  // Re-read the saved squads whenever the active one changes (an applied transfer creates a new draft).
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setDrafts(listDrafts());
+  }, [team]);
+
+  const switchSquad = (next: TeamState, clearChat: boolean) => {
+    if (clearChat) {
+      clearHistory();
+      setHistory([]);
+      setIgnored(new Set());
+      setError(null);
+    }
+    setPendingSquad(null);
+    onTeamChange?.(next);
+  };
 
   // localStorage is only readable after mount.
   useEffect(() => {
@@ -216,8 +236,45 @@ export function ChatPanel({ team, onTeamChange }: { team: TeamState | null; onTe
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2 text-sm text-muted-foreground">
         <p>
           <span className="font-mono">{cfg.model}</span> · {presetFor(cfg).label}
-          {team ? <> · squad: {team.name}</> : null}
+          {team && drafts.length <= 1 ? <> · squad: {team.name}</> : null}
         </p>
+        {team && drafts.length > 1 && (
+          <div className="flex w-full items-center gap-2">
+            <label htmlFor="chat-squad" className="shrink-0">
+              Squad
+            </label>
+            <select
+              id="chat-squad"
+              value={team.draftId}
+              disabled={running}
+              onChange={(e) => {
+                const next = drafts.find((d) => d.draftId === e.target.value);
+                if (!next || next.draftId === team.draftId) return;
+                if (history.length > 0) setPendingSquad(next);
+                else switchSquad(next, false);
+              }}
+              className="min-h-11 min-w-0 flex-1 rounded-lg border border-input-strong bg-background px-3 text-foreground"
+            >
+              {drafts.map((d) => (
+                <option key={d.draftId} value={d.draftId}>
+                  {d.name}
+                  {d.pinned ? " (pinned)" : ""}
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
+        {pendingSquad && (
+          <div role="alert" className="flex w-full flex-wrap items-center gap-2">
+            <span>Switching to {pendingSquad.name} starts a new chat, so advice about one squad is never read as another.</span>
+            <Button className="min-h-11 px-3" onClick={() => switchSquad(pendingSquad, true)}>
+              Switch and start new chat
+            </Button>
+            <Button variant="ghost" className="min-h-11 px-3" onClick={() => setPendingSquad(null)}>
+              Keep this squad
+            </Button>
+          </div>
+        )}
         <div className="flex gap-2">
           <Button variant="outline" className="min-h-11 px-3" onClick={() => setEditing(true)}>
             <Settings2 aria-hidden className="mr-1.5 size-4" /> Key and model
