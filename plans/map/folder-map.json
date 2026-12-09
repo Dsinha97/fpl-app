@@ -265,6 +265,26 @@
    "aliases": []
   },
   {
+   "path": "DESIGN.md",
+   "type": "file",
+   "kind": "file",
+   "git": "tracked",
+   "files": {
+    "text": 1,
+    "docs": 0,
+    "media": 0,
+    "other": 0
+   },
+   "formats": [
+    ".md 1"
+   ],
+   "status": "unknown",
+   "reader": "Read",
+   "ingested": "-",
+   "description": "",
+   "aliases": []
+  },
+  {
    "path": "GEMINI.md",
    "type": "file",
    "kind": "file",
@@ -300,6 +320,26 @@
    ],
    "status": "unknown",
    "reader": "-",
+   "ingested": "-",
+   "description": "",
+   "aliases": []
+  },
+  {
+   "path": "PRODUCT.md",
+   "type": "file",
+   "kind": "file",
+   "git": "tracked",
+   "files": {
+    "text": 1,
+    "docs": 0,
+    "media": 0,
+    "other": 0
+   },
+   "formats": [
+    ".md 1"
+   ],
+   "status": "unknown",
+   "reader": "Read",
    "ingested": "-",
    "description": "",
    "aliases": []
@@ -372,13 +412,13 @@
    "kind": "other",
    "git": "tracked",
    "files": {
-    "text": 47,
+    "text": 48,
     "docs": 0,
     "media": 2,
     "other": 0
    },
    "formats": [
-    ".tsx 42",
+    ".tsx 43",
     ".ts 3",
     ".css 1",
     ".ico 1",
@@ -396,13 +436,13 @@
    "kind": "other",
    "git": "tracked",
    "files": {
-    "text": 81,
+    "text": 85,
     "docs": 0,
     "media": 0,
     "other": 0
    },
    "formats": [
-    ".tsx 78",
+    ".tsx 82",
     ".ts 3"
    ],
    "status": "unknown",
@@ -502,13 +542,13 @@
    "kind": "other",
    "git": "tracked",
    "files": {
-    "text": 54,
+    "text": 75,
     "docs": 0,
     "media": 0,
     "other": 0
    },
    "formats": [
-    ".ts 54"
+    ".ts 75"
    ],
    "status": "unknown",
    "reader": "Read",
@@ -797,14 +837,14 @@
    "kind": "other",
    "git": "tracked",
    "files": {
-    "text": 32,
+    "text": 35,
     "docs": 0,
     "media": 0,
-    "other": 53
+    "other": 55
    },
    "formats": [
-    ".sql 52",
-    ".ts 30",
+    ".sql 54",
+    ".ts 33",
     "(none) 1",
     ".json 1",
     ".toml 1"
