@@ -7,5 +7,6 @@
   "private_dirs": [
     "plans-private"
   ],
-  "public_repo": true
+  "public_repo": true,
+  "agent_model": "equal"
 }

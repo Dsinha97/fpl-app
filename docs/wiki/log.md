@@ -2,6 +2,8 @@
 
 One line per entry, most recent first.
 
+- 2026-12-09 — [claude] project-brain 0.9.0 `claims` module adopted with `agent_model: equal` (tooling and rules only: no wiki topic page, app code or data changed). Claude and Antigravity are now co-equal contributors with full write access (frozen `docs/sources/`, secrets and the user-approved push/delete gates excepted); `AGENTS.md` roles, `plans/agents/ROLES.md`, `GEMINI.md` and one `CLAUDE.md` line rewritten, `tools/pbconfig.py` updated, `tools/claims.py` and `plans/agents/ACTIVE.md` added. Decision (Claude): full access for Antigravity chosen by the user; secret and push limits kept. Pending acknowledgement.
+
 - 2026-12-01 — GW12 check-in ingested ([gw12-check-in.md](../sprints/gw12-check-in.md)). **`xp-model.md`**: a "GW12" subsection (lowest r of the five v1.7.0 weeks, inside triggers; last-5 wins arm A, model wins arm B; DSI-221 goals/assists gap now near zero pooled, clean sheet flipped sign for one week; params match key for key) and the sources list. No timeline row: nothing changed.
 
 - 2026-11-30 — project-brain 0.7.0 `map` module adopted on `docs/gw11-check-in` (tooling only: no wiki topic page, app code or data changed, and no timeline entry was written). Added `plans/map/` (config, descriptions, generated `folder-map.md`/`.json`) and `tools/build_folder_map.py`, so retrievers can see the 17 git-ignored folders by name and count. The audit against 0.7.0 found `gates` already complete; `wiki`, `agents`, `decisions` and `selfimprove` were left alone because equivalents already exist here. `CLAUDE.md` is 316 lines against the kit's under-200 target; a plan to shrink it is pending.

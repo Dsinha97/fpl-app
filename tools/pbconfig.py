@@ -10,7 +10,8 @@ One optional file, `plans/project-brain.json`, says where this project keeps thi
       "decisions_dir": "plans-private/Decisions",
       "gotchas_dir": "plans-private/Gotchas",   # one file per gotcha plus index.md; "" if none
       "private_dirs": ["plans-private"],   # never opened by agents, never listed in the map, gitignored by init
-      "public_repo": true                  # the repo is public: tools take the stricter reading of any rule
+      "public_repo": true,                 # the repo is public: tools take the stricter reading of any rule
+      "agent_model": "equal"               # "hierarchical" (default: one main agent, lane agents) or "equal" (co-equal agents)
     }
 
 All paths are relative to the project root, use "/" and may not leave the project. A bad file raises ValueError, so a
@@ -29,7 +30,9 @@ DEFAULTS = {
     "gotchas_dir": "",
     "private_dirs": ["plans/Decisions/private"],
     "public_repo": False,
+    "agent_model": "hierarchical",
 }
+AGENT_MODELS = ("hierarchical", "equal")
 PATH_KEYS = ("wiki_dir", "sources_dir", "log", "decisions_dir")
 OPTIONAL_PATH_KEYS = ("gotchas_dir",)
 
@@ -71,6 +74,10 @@ def parse(raw, path=CONFIG_REL):
         if not isinstance(raw["public_repo"], bool):
             raise ValueError(f"{path}: public_repo must be true or false")
         out["public_repo"] = raw["public_repo"]
+    if "agent_model" in raw:
+        if raw["agent_model"] not in AGENT_MODELS:
+            raise ValueError(f"{path}: agent_model must be one of {', '.join(AGENT_MODELS)}")
+        out["agent_model"] = raw["agent_model"]
     return out
 
 

@@ -4,28 +4,33 @@
 This version has breaking changes — APIs, conventions, and file structure may all differ from your training data. Read the relevant guide in `node_modules/next/dist/docs/` before writing any code. Heed deprecation notices.
 <!-- END:nextjs-agent-rules -->
 
-## Multi-agent rules (lean roster)
+## Multi-agent rules (co-equal agents)
 
 Roles
-- Main Claude session: orchestrator. Only writer of `docs/wiki/log.md`, `docs/wiki/index.md`,
-  `docs/wiki/.manifest.json` and `CLAUDE.md`. Delegates by brief. Merges.
+- Claude (main session) and Antigravity (Gemini model) are **co-equal contributors**: same access,
+  same write rights, same report rights. Whichever is working is the orchestrator for that session.
+  Either may edit any file in the repo, including `supabase/**`, `.github/`, `.claude/`, `docs/`,
+  `CLAUDE.md`, `AGENTS.md` and the shared wiki files (`docs/wiki/log.md`, `index.md`, `.manifest.json`),
+  and may write analysis, wiki text, copy and decision candidates.
 - `worker` and `reviewer` (Claude subagents): one ticket, then a check against its `eval.md`.
-- Antigravity (Gemini model): coding briefs only. Writes code, raw outputs with hashes, run logs,
-  test output and the status handoff. No analysis, wiki text, copy, or decision candidates.
-The user alone approves moves, renames, deletions, pushes, PRs and merges.
+- The user alone approves moves, renames, deletions, pushes, PRs and merges (enforced by `tools/gate.py`).
+- Decisions and gotchas are registered only after the user's verdict, by either agent.
 
-Lanes
-- Agents other than Claude never edit: `supabase/**`, `.env*`, `.github/`, `.claude/`, `docs/`,
-  `CLAUDE.md`, `AGENTS.md`, or a file named in an active freeze.
-- A brief may allow named files under `app/`, `components/` and `lib/`.
-- Never open: `.env*`, any key or token, and `plans-private/`. A Gemini-model agent opens only the one brief its prompt names, by path.
+Claims
+- Claim before editing: `python tools/claims.py claim <agent> "<files>"`; release when done. See the Claims section below.
+  Two agents never edit the same file at once. `docs/wiki/log.md` is append-only.
+- Start each session with `python tools/pb.py start` (Antigravity has no hooks, so this is manual).
+
+Limits that apply to both
+- Never open `.env*`, any key or token; never ask for or paste a secret. Never edit a file named in an active freeze, or `docs/sources/` (frozen).
+- Supabase migrations and function deploys go through the Supabase MCP OAuth integration only. An agent without it writes the SQL or function and hands off; it does not look for another way to deploy.
+- `plans-private/` may be read when the task needs it. Nothing from it goes into a tracked file, commit or PR.
 
 Git
-- One branch per task: `agent/<name>/<topic>`. Antigravity works in a local clone with no remote. Its handoff and raw outputs go in a lane-only
-  branch under `agent-lanes/` in the clone; lane branches are never merged or pushed.
-- Agents commit only to their branch and never push, open PRs or merge. Commits carry the
-  trailers `Agent:` and `Model:`.
+- Commit locally on the current branch, or on `agent/<name>/<topic>` for larger changes. Commits carry the
+  trailers `Agent:` and `Model:`. Never push, open PRs or merge: the user does. A refused git command means stop and report; do not work around it.
 - The repo is public: nothing private, no key name and no personal data in a commit, PR or tracked file.
+- One checkout means one set of uncommitted files: claim files before editing so the other agent's work is not overwritten.
 
 Review and provenance
 - Review before promotion: a reviewer reports pass or fail per check with evidence and never fixes.
@@ -70,3 +75,15 @@ Tool: `tools/build_folder_map.py`. Files: `plans/map/folder-map.md` and `folder-
 3. **Read a `.docx`, `.pptx` or `.xlsx` with `python tools/build_folder_map.py --text PATH`.** Retriever agents have no shell; the main session runs it for them.
 4. **Excluded paths stay out.** Private, sealed, withheld, credential, cache and worktree paths, and anything `map-config.json` adds, are never opened, counted or named. The config can add exclusions and can never remove a built-in one. Card text (the first 300 characters of an Office file) is shown only for files git tracks under `plans/`, and for folders the config lists under `allow_ignored_body`.
 5. **A new folder needs a description.** Add it to `descriptions.json` in the user's words; do not guess what a folder is for. Rows without a description are marked "description needed".
+
+<!-- project-brain:claims -->
+
+## Claims (claims module, equal agents)
+
+Co-equal agents claim what they edit in [plans/agents/ACTIVE.md](plans/agents/ACTIVE.md). Use the tool, not a hand edit, so two agents cannot write the file at once:
+
+- `python tools/claims.py claim <agent> "<what>"` (files, pages, sheet rows, output folders; comma-separated). Exit 1 means someone holds it: wait or ask the user. `--ttl 4h` for a long task.
+- `python tools/claims.py release <agent>` when done, or `--what <text>` to release one claim.
+- `python tools/claims.py list` shows every claim; `list --stale` shows the expired ones.
+
+A claim lasts 2 hours unless `--ttl` says otherwise. An expired claim blocks nobody; the next claim over the same thing takes it over. `python tools/pb.py start` lists claims held now and any that expired, so a crashed agent's claim is seen at the start of the next session. A claim is advisory: it works because every agent checks it.
