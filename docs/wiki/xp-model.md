@@ -22,6 +22,7 @@ sources:
   - sprints/gw10-check-in.md
   - sprints/gw11-check-in.md
   - sprints/gw12-check-in.md
+  - sprints/gw14-check-in.md
   - sources/ml-model-audit.md
   - sprints/sprint-43.md
 related:
@@ -33,7 +34,7 @@ related:
   - fpl-api-constraints.md
   - lineup-captain-bench.md
   - cold-start-priors.md
-updated: 2026-11-26
+updated: 2026-12-09
 ---
 # The xP (Expected Points) model
 
@@ -526,6 +527,17 @@ over-prediction is gone on those terms; clean sheet was over-predicted for the f
 match local `MODEL_PARAMS` on all 24 keys, and GW11's minutes excursion did not recur (the outfield start sum reaches
 9.996, rounding-sized, not traced). — [sprints/gw12-check-in.md](../sprints/gw12-check-in.md)
 
+### GW13–14 and DSI-221 verdict (2026-12-09)
+
+Sixth and seventh archived v1.7.0 reads, plus the scheduled GW14 re-read of **DSI-221**: GW13 posted bias +0.070,
+MAE 1.134 (lowest on record), r 0.517, and the model won both MAE and r in arm A for only the second time since GW6;
+GW14 posted bias +0.070, MAE 1.257, r 0.465 (last-5 won arm A, model won arm B). Both weeks sit inside every
+trigger. Pooled over GW8–14 (n=4,705): bias +0.066, MAE 1.228, r 0.486, Spearman 0.644. **DSI-221 closed on a null:**
+pooled over GW8–14, goals (−0.007) and assists (−0.007) are within 0.01 of zero and alternate sign across weeks, so
+the gate is not met and no model change or harness re-run is warranted (clean sheet stays modestly under-predicted at
++0.042, down from +0.071 at GW10). All live integrity checks hold cleanly (16,296 rows, events 15–38, `v1.7.0`, 0
+outfield start-sum excursions outside ±0.003). — [sprints/gw14-check-in.md](../sprints/gw14-check-in.md)
+
 See also: [cold-start-priors.md](cold-start-priors.md) (what happens for players with thin or no PL
 evidence), [methodology.md](methodology.md) (the "drop, renormalise, disclose" and "verify with a
 harness" rules this model was built under).
@@ -550,5 +562,6 @@ harness" rules this model was built under).
 - [sprints/gw10-check-in.md](../sprints/gw10-check-in.md)
 - [sprints/gw11-check-in.md](../sprints/gw11-check-in.md)
 - [sprints/gw12-check-in.md](../sprints/gw12-check-in.md)
+- [sprints/gw14-check-in.md](../sprints/gw14-check-in.md)
 - [sources/ml-model-audit.md](../sources/ml-model-audit.md)
 - [sprints/sprint-43.md](../sprints/sprint-43.md)
