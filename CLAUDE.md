@@ -157,8 +157,8 @@ graft) and `gotcha-retriever` (`plans-private/Gotchas/`, private) **in parallel*
 execute its plan in the main session. Subagents cannot start subagents, so the session does the
 orchestration. The planner plans only; it does not invoke skills or edit files.
 
-After `planner`, run `worker` per ticket and `reviewer` after every worker; coding briefs may go to
-Antigravity. Rules: AGENTS.md.
+After `planner`, run `worker` per ticket and `reviewer` after every worker; Antigravity is a co-equal
+contributor, not a lane agent: either agent may take any task, claiming files first. Rules: AGENTS.md.
 
 ## Decisions and learning
 
