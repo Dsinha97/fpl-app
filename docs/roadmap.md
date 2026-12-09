@@ -74,7 +74,8 @@ reconciliation narrative: [sprints/additional-info.md](sprints/additional-info.m
 | 42 | Mobile redesign — Deadline, Transfers, Fixtures, Builder | **Built and shipped** 2026-10-08 (DSI-215, PR #44) — Sprint 41's primitives on the four routes it left: a HeroStat per page (deadline countdown, transfer Net xP, next GW, squad projection), the builder's stat grids as `StatStrip`s, card frames dropped below `sm`, squad/settings/FDR pickers and the transfer replacement picker as bottom sheets; `FilterDisclosure` is a bottom sheet on phones (so `/players` and the builder get it); profile `StatCell`s are hairline-divided rather than nested tiles, 11px floor. Fixed a ~4,800px-wide `/transfers` once a move was queued (result aside missing `min-w-0`) | [sprints/sprint-42.md](sprints/sprint-42.md) |
 | 43 | xP component fixes (v1.7.0) — what `positionCalibration` was hiding | **Built and deployed** 2026-10-19 (DSI-219, PR #59, `generate-predictions` v23), from an external model audit whose headline (bench minutes leakage) did not hold but whose instinct (the scalar hides errors) did. Scored per component: defensive contribution was ~3.5× low (a Poisson tail taken at *mean* minutes), assists low (FPL credits more than xA), keeper appearance high (keepers shared outfield minutes in the 990 water-fill), while goals/bonus/saves were already right and the ×1.22–1.27 scalar inflated them. Fixed at source — start/cameo minute states, NB DC tail, assists/xA, a 90-minute keeper budget — and `positionCalibration` dropped to 1.0. Walk-forward: MAE, r and |bias| all better than v1.6.0 in 4/4 seasons; an archive replay agrees on the production population, with two small misses recorded. Still well behind last-5; DSI-186 stays blocked. Side finding for DSI-51: the minutes-scope blend now clears 4/4 | [sprints/sprint-43.md](sprints/sprint-43.md) |
 
-Non-sprint work items, also in `sprints/`: [gw12-check-in.md](sprints/gw12-check-in.md)
+Non-sprint work items, also in `sprints/`: [gw14-check-in.md](sprints/gw14-check-in.md)
+(the sixth and seventh live v1.7.0 reads plus the DSI-221 GW14 verdict, 2026-12-09: GW13 MAE 1.134 best on record, model won arm A; GW14 MAE 1.257; DSI-221 goals/assists gap vanished pooled, closed on a null), [gw12-check-in.md](sprints/gw12-check-in.md)
 (the fifth live v1.7.0 read, 2026-12-01: lowest r of the five weeks, inside triggers; DSI-221 goals/assists gap near zero pooled),
 [gw11-check-in.md](sprints/gw11-check-in.md) (the fourth live read, 2026-11-26), [gw10-check-in.md](sprints/gw10-check-in.md)
 (the GW10 model batch, 2026-11-09: DSI-186 gate not met, `scope=minutes` blend clears 4/4 but unshipped, official FDR beats derived), [gw9-check-in.md](sprints/gw9-check-in.md)
@@ -94,6 +95,13 @@ v1.2.0, phase 2 v1.3.0, both built). Ops log and small finished items:
 [sprints/additional-info.md](sprints/additional-info.md).
 
 ## Next up
+
+**GW14 check-in run 2026-12-09**, see [sprints/gw14-check-in.md](sprints/gw14-check-in.md). Covers GW13–14 and the
+scheduled DSI-221 re-read; no model change, no deploy. GW13: bias +0.070, MAE 1.134 (best on record), r 0.517, and the
+model won both MAE and r in arm A for only the second time since GW6. GW14: bias +0.070, MAE 1.257, r 0.465; last-5
+won arm A, model won arm B. **DSI-221 closed on a null:** pooled over GW8–14 (n=4,705), goals (−0.007) and assists
+(−0.007) are within 0.01 of zero and alternate sign across weeks; clean sheet is +0.042 (down from +0.071 at GW10).
+All live integrity checks hold cleanly with 0 outfield start-sum excursions.
 
 **GW12 check-in run 2026-12-01**, see [sprints/gw12-check-in.md](sprints/gw12-check-in.md). Routine read, no model
 change. GW12: bias +0.032, MAE 1.243, r 0.436, the lowest r of the five v1.7.0 weeks but inside every trigger;

@@ -2,6 +2,8 @@
 
 One line per entry, most recent first.
 
+- 2026-12-09 — [antigravity] GW14 check-in ingested ([gw14-check-in.md](../sprints/gw14-check-in.md)). **`xp-model.md`**: GW13–14 and DSI-221 verdict subsection (GW13 MAE 1.134 best on record, model won arm A; GW14 MAE 1.257; pooled GW8–14 goals −0.007, assists −0.007, clean sheet +0.042; gate not met, DSI-221 closed on a null; integrity clean). **`roadmap.md`**, **`linear.md`**: updated for GW14 check-in, DSI-221 closure, and DSI-73 parent reconciliation (children DSI-185 and DSI-186 both Done). Folder map regenerated for `plans/agents`.
+
 - 2026-12-09 — [claude] project-brain 0.9.0 `claims` module adopted with `agent_model: equal` (tooling and rules only: no wiki topic page, app code or data changed). Claude and Antigravity are now co-equal contributors with full write access (frozen `docs/sources/`, secrets and the user-approved push/delete gates excepted); `AGENTS.md` roles, `plans/agents/ROLES.md`, `GEMINI.md` and one `CLAUDE.md` line rewritten, `tools/pbconfig.py` updated, `tools/claims.py` and `plans/agents/ACTIVE.md` added. Decision (Claude): full access for Antigravity chosen by the user; secret and push limits kept. Pending acknowledgement.
 
 - 2026-12-01 — GW12 check-in ingested ([gw12-check-in.md](../sprints/gw12-check-in.md)). **`xp-model.md`**: a "GW12" subsection (lowest r of the five v1.7.0 weeks, inside triggers; last-5 wins arm A, model wins arm B; DSI-221 goals/assists gap now near zero pooled, clean sheet flipped sign for one week; params match key for key) and the sources list. No timeline row: nothing changed.

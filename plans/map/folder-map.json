@@ -142,17 +142,17 @@
    "kind": "other",
    "git": "ignored",
    "files": {
-    "text": 999,
+    "text": 1048,
     "docs": 0,
     "media": 4,
-    "other": 1266
+    "other": 1393
    },
    "formats": [
-    ".js 721",
-    ".map 588",
-    ".meta 278",
-    ".sst 243",
-    ".json 236"
+    ".js 759",
+    ".map 621",
+    ".meta 318",
+    ".sst 284",
+    ".json 246"
    ],
    "status": "unknown",
    "reader": "Read",
@@ -437,13 +437,13 @@
    "kind": "other",
    "git": "tracked",
    "files": {
-    "text": 128,
+    "text": 129,
     "docs": 63,
     "media": 0,
     "other": 1
    },
    "formats": [
-    ".md 114",
+    ".md 115",
     ".pdf 63",
     ".json 9",
     ".csv 3",
@@ -481,14 +481,14 @@
    "kind": "other",
    "git": "ignored",
    "files": {
-    "text": 235,
+    "text": 238,
     "docs": 0,
     "media": 0,
     "other": 0
    },
    "formats": [
     ".md 173",
-    ".json 62"
+    ".json 65"
    ],
    "status": "unknown",
    "reader": "Read",
@@ -603,15 +603,15 @@
    "kind": "other",
    "git": "ignored",
    "files": {
-    "text": 198,
+    "text": 205,
     "docs": 0,
     "media": 8,
     "other": 13
    },
    "formats": [
-    ".txt 111",
-    ".js 56",
-    ".html 24",
+    ".txt 116",
+    ".js 57",
+    ".html 25",
     ".woff2 11",
     ".png 6"
    ],
@@ -667,14 +667,36 @@
    "kind": "plan",
    "git": "tracked",
    "files": {
-    "text": 5,
+    "text": 17,
     "docs": 0,
     "media": 0,
     "other": 0
    },
    "formats": [
+    ".md 11",
     ".json 4",
-    ".md 1"
+    ".txt 2"
+   ],
+   "status": "unknown",
+   "reader": "Read",
+   "ingested": "-",
+   "description": "",
+   "aliases": []
+  },
+  {
+   "path": "plans/agents",
+   "type": "folder",
+   "kind": "plan",
+   "git": "tracked",
+   "files": {
+    "text": 11,
+    "docs": 0,
+    "media": 0,
+    "other": 0
+   },
+   "formats": [
+    ".md 9",
+    ".txt 2"
    ],
    "status": "unknown",
    "reader": "Read",
@@ -799,14 +821,13 @@
    "kind": "tool",
    "git": "tracked",
    "files": {
-    "text": 4,
+    "text": 6,
     "docs": 0,
     "media": 0,
-    "other": 1
+    "other": 0
    },
    "formats": [
-    ".py 4",
-    ".7 1"
+    ".py 6"
    ],
    "status": "unknown",
    "reader": "Read",

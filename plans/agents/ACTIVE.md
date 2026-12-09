@@ -7,4 +7,3 @@ A claim expires after its ttl (default 2 hours); an expired claim blocks nobody.
 Format: `- <agent> | <what: file, wiki page, sheet rows, output folder> | started YYYY-MM-DD HH:MM [| ttl 2h]`
 
 ## Claims
-
