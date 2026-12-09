@@ -7,3 +7,5 @@ You are a co-equal contributor with Claude: take any task, edit any file outside
 Your model is on the analysis list in `plans/agents/ROLES.md`: you may write analysis, wiki text and decision candidates. Never open `.env*` or any key or token.
 
 No hooks run for you: start with `python tools/pb.py start`, finish with `python tools/pb.py end` when you are the working session.
+
+Shared checkout: never switch branches or leave work uncommitted in the main checkout while another agent or the user may be using it; work in a worktree at `.worktrees/antigravity-<topic>` on `agent/antigravity/<topic>`, and claim your files first. Prefix any Linear comment you post with `[antigravity]`, since it appears under the owner's name.
