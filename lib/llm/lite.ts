@@ -117,7 +117,24 @@ export interface Sheet {
   extra: string[];
 }
 
-export function transfersSheet(res: PlanResult, card: { ok: boolean; error?: string } | null): Sheet {
+/**
+ * One line per player the question names, saying whether the planner's opening move touches them.
+ * The planner has no per-player focus, so without this a question about one player reads as if it were answered.
+ */
+export function namedPlayerNotes(named: string[], moves: { out: string; in: string }[]): string[] {
+  return named.map((name) => {
+    const n = name.toLowerCase();
+    if (moves.some((m) => m.out.toLowerCase() === n)) return `${name} is the player the planner would sell in this move.`;
+    if (moves.some((m) => m.in.toLowerCase() === n)) return `${name} is the player the planner would bring in with this move.`;
+    return `${name} is not part of the planner's opening move. The planner ranks whole plans and was not asked about ${name} on their own, so this is not a verdict on ${name}.`;
+  });
+}
+
+export function transfersSheet(
+  res: PlanResult,
+  card: { ok: boolean; error?: string } | null,
+  named: string[] = [],
+): Sheet {
   if (res.error) return { lead: `The transfer planner could not run: ${res.error}`, extra: [] };
   const open = res.recommended?.opening_move;
   if (!open) return { lead: "The transfer planner found no plan for this squad.", extra: [] };
@@ -133,6 +150,7 @@ export function transfersSheet(res: PlanResult, card: { ok: boolean; error?: str
   } else {
     lines.push(`The planner's opening step for GW${gw}: make no transfer. ${open.explanation ?? ""}`.trim());
   }
+  lines.push(...namedPlayerNotes(named, open.moves ?? []));
   lines.push(XP_MODEL_CAVEAT_SHORT);
   if (card?.ok) lines.push("An Apply card for this is shown below. Applying it only edits a draft in this app, never your FPL team.");
   else if (card && card.error) lines.push(`No Apply card was made: ${card.error}`);
@@ -265,7 +283,7 @@ export async function runLite(opts: {
         card = { ok: out.ok === true, error: out.error };
       }
     }
-    sheet = transfersSheet(plan, card);
+    sheet = transfersSheet(plan, card, namedPlayers(question, env.ctx));
   } else if (route === "chips") {
     sheet = chipsSheet((await callTool("evaluate_chips", {})).value as ChipsResult);
   } else if (route === "news") {

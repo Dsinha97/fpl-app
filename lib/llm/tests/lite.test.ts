@@ -190,6 +190,16 @@ test("transfers sheet: a chip opening names the chip; a refused card says why", 
   assert.match(transfersSheet(PLAN, { ok: false, error: "not legal" }).lead, /No Apply card was made: not legal/);
 });
 
+test("transfers sheet: says whether a named player is in the opening move", () => {
+  assert.match(transfersSheet(PLAN, null, ["Saka"]).lead, /Saka is the player the planner would sell/);
+  assert.match(transfersSheet(PLAN, null, ["palmer"]).lead, /palmer is the player the planner would bring in/);
+  const other = transfersSheet(PLAN, null, ["Haaland"]).lead;
+  assert.match(other, /Haaland is not part of the planner's opening move/);
+  assert.match(other, /not a verdict on Haaland/);
+  assert.match(transfersSheet(PLAN_ROLL, null, ["Saka"]).lead, /Saka is not part of the planner's opening move/);
+  assert.doesNotMatch(transfersSheet(PLAN, null).lead, /is not part of|would sell|would bring in/, "no names, no notes");
+});
+
 test("transfers sheet: an error and a missing plan are plain statements", () => {
   assert.match(transfersSheet({ error: "squad has 14 players" }, null).lead, /could not run: squad has 14 players/);
   assert.match(transfersSheet({ recommended: null }, null).lead, /found no plan/);
