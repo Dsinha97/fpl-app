@@ -4,8 +4,14 @@ import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 import { Alert } from "@/components/ui/alert";
-import { browserBlockedHint, guessProvider, listModels, PRESETS, presetFor, type ProviderPreset } from "@/lib/llm/providers";
+import { SYSTEM_PROMPT } from "@/lib/llm/agent";
+import { describeInfo, fullModeOverheadTokens, fullModeWarning, liteRecommended, type ModelInfo } from "@/lib/llm/model-info";
+import { browserBlockedHint, guessProvider, listModels, modelInfo, PRESETS, presetFor, type ProviderPreset } from "@/lib/llm/providers";
+import { TOOLS } from "@/lib/llm/tools";
 import { ProviderError, type ProviderConfig } from "@/lib/llm/types";
+
+/** Computed once: what full mode sends before the user's question. */
+const FULL_MODE_OVERHEAD = fullModeOverheadTokens(SYSTEM_PROMPT, TOOLS);
 
 const FIELD =
   "min-h-11 w-full rounded-lg border border-input-strong bg-background px-3 text-sm text-foreground outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 disabled:opacity-50";
@@ -100,12 +106,28 @@ export function ChatSettings({
 
   const small = /(?:^|[^a-z0-9.])e?(?:0\.5|1|1\.5|2|3|4)b\b/i.test(model) && !/-cloud$/i.test(model);
 
-  // A small model picked for the first time starts in Lite mode; once the user has chosen, their choice stays.
+  // What the local server says about the chosen model (tools, context). Best effort: null for any other provider.
+  const [info, setInfo] = useState<ModelInfo | null>(null);
   useEffect(() => {
-    if (small && !liteTouched.current) {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setInfo(null);
+    if (preset.kind !== "openai-compatible" || !model) return;
+    const ctl = new AbortController();
+    void modelInfo({ kind: preset.kind, baseUrl: effectiveUrl }, model, ctl.signal).then((i) => {
+      if (!ctl.signal.aborted) setInfo(i);
+    });
+    return () => ctl.abort();
+  }, [preset.kind, effectiveUrl, model]);
+
+  // A small model, or one whose own report says full mode will not fit, starts in Lite mode the first time it is
+  // picked; once the user has chosen, their choice stays.
+  const wantsLite = small || liteRecommended(info);
+  useEffect(() => {
+    if (wantsLite && !liteTouched.current) {
       setLite(true);
     }
-  }, [small]);
+  }, [wantsLite]);
+  const fullWarning = lite ? null : fullModeWarning(info, FULL_MODE_OVERHEAD);
 
   return (
     <form
@@ -215,6 +237,7 @@ export function ChatSettings({
             </option>
           ))}
         </select>
+        {info && describeInfo(info) && <p className="mt-1 text-sm text-muted-foreground">{describeInfo(info)}</p>}
       </div>
 
       <div className="flex items-start gap-3">
@@ -236,7 +259,13 @@ export function ChatSettings({
           </span>
         </label>
       </div>
-      {small && !lite && (
+      {fullWarning && (
+        <Alert tone="warning" title={fullWarning.title}>
+          {fullWarning.text}
+        </Alert>
+      )}
+      {/* The model's own report, when there is one, is better evidence than its name. */}
+      {small && !lite && !info && (
         <Alert tone="warning" title="Small local model">
           Models this size often fail at tool calling, which the full chat depends on. Expect wrong or empty answers, or turn on Lite mode.
         </Alert>

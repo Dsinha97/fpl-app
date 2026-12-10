@@ -15,6 +15,7 @@ import {
   type ToolCall,
   type ToolSpec,
 } from "./types";
+import { parseOllamaShow, type ModelInfo } from "./model-info";
 
 const ANTHROPIC_URL = "https://api.anthropic.com/v1";
 const OPENAI_URL = "https://api.openai.com/v1";
@@ -244,6 +245,28 @@ export async function listModels(cfg: Omit<ProviderConfig, "model">, signal?: Ab
   })) as { data: { id: string }[] };
   const ids = data.data.map((m) => m.id);
   return (cfg.kind === "openai" ? ids.filter((id) => !NOT_CHAT.test(id)) : ids).sort();
+}
+
+/**
+ * What a local Ollama says about one model (POST /api/show): tool support and context size.
+ * Best effort. Any other server has no such endpoint, and a failure here must never block saving settings,
+ * so every problem is null. Needs the same OLLAMA_ORIGINS allowance the chat itself needs.
+ */
+export async function modelInfo(cfg: Pick<ProviderConfig, "kind" | "baseUrl">, model: string, signal?: AbortSignal): Promise<ModelInfo | null> {
+  if (cfg.kind !== "openai-compatible" || !model) return null;
+  const base = baseOf(cfg);
+  if (!base || !isLocal(base)) return null;
+  try {
+    const res = await fetch(`${base.replace(/\/v1$/, "")}/api/show`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ model }),
+      signal,
+    });
+    return res.ok ? parseOllamaShow(await res.json()) : null;
+  } catch {
+    return null;
+  }
 }
 
 // ------------------------------------------------------------------ chat
