@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { checkAnswer } from "../checks";
 import { checkProposal, recordCaptain, recordPlan } from "../grounding";
-import { captainSheet, chipsSheet, cutToLastSentence, LITE_HELP, namedPlayers, newsSheet, routeQuestion, runLite, squadSheet, transfersSheet, unsupportedClaims } from "../lite";
+import { captainSheet, chipsSheet, cutToLastSentence, LITE_HELP, followUpNote, namedPlayers, newsSheet, routeFollowUp, routeQuestion, runLite, squadSheet, transfersSheet, unsupportedClaims } from "../lite";
 import { PartialTurnError } from "../partial";
 import type { chatTurn } from "../providers";
 import type { AgentEvent } from "../agent";
@@ -512,4 +512,51 @@ test("a Stop during narration keeps the engine's tool row, so the user keeps wha
   assert.deepEqual(err.salvaged.map((x) => x.role), ["assistant", "tool", "assistant"]);
   const first = err.salvaged[0];
   assert.ok(first.role === "assistant" && first.toolCalls?.[0].name === "evaluate_chips");
+});
+
+// ------------------------------------------------------------ follow-up questions
+
+test("routeFollowUp: a question with its own route words keeps its route and leans on nothing", () => {
+  assert.deepEqual(routeFollowUp("And what about my captain?", ["What chips should I play?"]), { route: "captain", basedOn: null });
+});
+
+test("routeFollowUp: a short follow-up takes the route of the last routable question", () => {
+  const earlier = ["What chips should I play and when?"];
+  for (const q of ["And what about next week?", "what about Saka?", "How about GW20?", "Same again?", "ok and now?"]) {
+    assert.deepEqual(routeFollowUp(q, earlier), { route: "chips", basedOn: earlier[0] }, q);
+  }
+});
+
+test("routeFollowUp: looks back over unroutable questions, but only the last two", () => {
+  assert.equal(routeFollowUp("and next week?", ["Who should I captain?", "thanks"]).route, "captain");
+  assert.equal(routeFollowUp("and next week?", ["Who should I captain?", "thanks", "hello"]).route, "unknown");
+});
+
+test("routeFollowUp: not a follow-up when it is long, has no follow-up wording, or nothing came before", () => {
+  assert.equal(routeFollowUp("Tell me a joke", ["What chips?"]).route, "unknown");
+  assert.equal(routeFollowUp("and what about the weather forecast for the weekend in the north of England", ["What chips?"]).route, "unknown");
+  assert.equal(routeFollowUp("and next week?", []).route, "unknown");
+  assert.equal(routeFollowUp("", ["What chips?"]).route, "unknown");
+});
+
+test("runLite: a follow-up re-runs the earlier route and says it did, with no history sent to the model", async () => {
+  const m = model("Trust it a little.");
+  let ran = 0;
+  const history: ChatMessage[] = [
+    { role: "user", text: "What chips should I play and when?" },
+    { role: "assistant", text: "earlier answer" },
+    { role: "user", text: "And what about next week?" },
+  ];
+  const out = await runLite({ cfg, history, env, chat: m.chat, tools: [tool("evaluate_chips", async () => ((ran++, CHIPS)))] });
+  assert.equal(ran, 1);
+  const answer = out[out.length - 1];
+  assert.ok(answer.role === "assistant" && answer.text.startsWith(followUpNote("What chips should I play and when?")));
+  assert.ok(answer.role === "assistant" && /cannot change the gameweek or period/.test(answer.text));
+  assert.equal(m.seen.length, 1);
+  assert.deepEqual(m.seen[0].messages.map((x) => x.role), ["user"], "the model sees one message, never the thread");
+});
+
+test("runLite: a lone follow-up with nothing before it gets the help text", async () => {
+  const out = await runLite({ cfg, history: ask("and next week?"), env, chat: model("x").chat, tools: [] });
+  assert.deepEqual(out, [{ role: "assistant", text: LITE_HELP }]);
 });

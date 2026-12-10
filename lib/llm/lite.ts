@@ -37,6 +37,32 @@ export function routeQuestion(question: string): Route {
   return "unknown";
 }
 
+/** Openers and time words that mark a short question as a follow-up to the one before it. */
+const FOLLOW_UP = /^\s*(and|also|then|so|ok|okay|what about|how about|what if)\b|\b(again|next week|this week|next gameweek|gw\s?\d+|gameweek \d+|instead|still|now)\b/i;
+
+/**
+ * A short follow-up with no route words of its own ("and what about next week?", "what about Saka?") takes the route of
+ * the user's last routable question. Nothing but that question's text is used: no history goes to the model. Returns
+ * the question it leaned on, so the answer can say so.
+ */
+export function routeFollowUp(question: string, earlier: string[]): { route: Route; basedOn: string | null } {
+  const direct = routeQuestion(question);
+  if (direct !== "unknown") return { route: direct, basedOn: null };
+  const words = question.trim().split(/\s+/).filter(Boolean).length;
+  if (words === 0 || words > 8 || !FOLLOW_UP.test(question)) return { route: "unknown", basedOn: null };
+  // The two most recent questions only: an old topic is not what "and next week?" means.
+  for (const q of earlier.slice(-2).reverse()) {
+    const r = routeQuestion(q);
+    if (r !== "unknown") return { route: r, basedOn: q };
+  }
+  return { route: "unknown", basedOn: null };
+}
+
+/** Said at the top of a follow-up answer, so a repeat is not mistaken for a new result. */
+export function followUpNote(basedOn: string): string {
+  return `I took this as a follow-up to "${basedOn.trim().slice(0, 120)}" and ran the same check again. Lite mode cannot change the gameweek or period, so this is the same view of your squad, with any player you named picked out.`;
+}
+
 /** Player names the question mentions, so a news question about "Saka" looks up Saka and not the whole squad. */
 export function namedPlayers(question: string, ctx: Pick<EngineContext, "rowById">): string[] {
   const q = question.toLowerCase();
@@ -333,7 +359,8 @@ async function runLiteTurn(opts: LiteOptions, produced: ChatMessage[]): Promise<
 
   const lastUser = [...opts.history].reverse().find((m) => m.role === "user");
   const question = lastUser?.role === "user" ? lastUser.text : "";
-  const route = routeQuestion(question);
+  const earlier = opts.history.flatMap((m, i) => (m.role === "user" && i < opts.history.lastIndexOf(lastUser as ChatMessage) ? [m.text] : []));
+  const { route, basedOn } = routeFollowUp(question, earlier);
   if (route === "unknown") return [{ role: "assistant", text: LITE_HELP }];
 
   /** Runs one tool the way full mode does, and records the call and its result in the thread. */
@@ -400,6 +427,8 @@ async function runLiteTurn(opts: LiteOptions, produced: ChatMessage[]): Promise<
   } else {
     sheet = squadSheet((await callTool("get_squad", {})).value as SquadResult);
   }
+
+  if (basedOn) sheet = { ...sheet, lead: `${followUpNote(basedOn)}\n\n${sheet.lead}` };
 
   // Narration: one call, no tools, nothing but the question and the facts.
   const findings: Finding[] = [];
