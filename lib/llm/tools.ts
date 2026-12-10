@@ -176,7 +176,7 @@ const pickCaptain: ToolDef = {
 const planTransfers: ToolDef = {
   name: "plan_transfers",
   description:
-    "Runs the app's transfer planner on the squad: what to do at the next deadline (roll the free transfer, make a move, take a hit, or use a chip) and a short path of follow-up gameweeks. Returns every cost as a separate term (xP, hit, risk, assumed value of waiting). Use for 'what changes should I make' questions.",
+    "Runs the app's transfer planner on the squad: what to do at the next deadline (roll the free transfer, make a move, take a hit, or use a chip) and a short path of follow-up gameweeks. Returns every cost as a separate term (xP, hit, risk, assumed value of waiting). Each step's terms and headline cover that one gameweek only; the horizon figure is recommended.total. Quote a headline exactly as written, keeping its signs and the words 'lower risk'. Use for 'what changes should I make' questions.",
   parameters: {
     type: "object",
     properties: {
@@ -262,6 +262,9 @@ const planTransfers: ToolDef = {
         assumed_value_of_waiting: round(s.decisionMargin),
       },
       net: round(stepNet(s)),
+      // Live runs on Anthropic and OpenAI both put this one-gameweek figure under a horizon label, and one flipped
+      // the sign of the risk term. Say what it covers, and where the horizon figure is.
+      terms_cover: `GW${s.event} only: xp is that gameweek's gain over holding the current squad, not a horizon total. The whole plan's total is recommended.total.`,
       headline: termsLine(s),
       explanation: s.explanation,
     });

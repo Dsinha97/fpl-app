@@ -3,7 +3,7 @@
 
 import { test, afterEach } from "node:test";
 import assert from "node:assert/strict";
-import { chatTurn, guessProvider, listModels, presetFor, retryPolicy } from "../providers";
+import { chatTurn, guessProvider, listModels, presetFor, resetProviderMemory, retryPolicy } from "../providers";
 import { ProviderError, type ChatMessage, type ProviderConfig, type ToolSpec } from "../types";
 
 // No test should really wait out a retry delay; the retry tests below record the waits instead.
@@ -108,6 +108,49 @@ test("openai: system first, tool results as tool-role messages, arguments string
   assert.deepEqual(msgs[0], { role: "system", content: "SYS" });
   assert.deepEqual(msgs[2].tool_calls, [{ id: "c1", type: "function", function: { name: "t", arguments: '{"a":1}' } }]);
   assert.deepEqual(msgs[3], { role: "tool", tool_call_id: "c1", content: '{"v":2}' });
+});
+
+// The exact message gpt-6-luna returned on 2026-12-10 when tools were sent without reasoning_effort.
+const REASONING_400 = {
+  error: { message: "Function tools with reasoning_effort are not supported for gpt-6-luna in /v1/chat/completions. To use function tools, use /v1/responses or set reasoning_effort to 'none'." },
+};
+
+test("openai: a model that refuses tools while reasoning is retried once with reasoning_effort none, then remembered", async () => {
+  resetProviderMemory();
+  const cfg: ProviderConfig = { ...openai, model: "gpt-6-luna" };
+  let n = 0;
+  const sent = stubFetch(() => (n++ === 0 ? status(400, REASONING_400) : ok({ choices: [{ message: { content: "ok" } }] })));
+  const first = await chatTurn(cfg, "s", [{ role: "user", text: "q" }], TOOLS);
+  assert.equal(first.text, "ok");
+  assert.equal(sent.length, 2, "one refusal, one retry");
+  assert.equal(sent[0].body?.reasoning_effort, undefined, "nothing is sent until the model asks for it");
+  assert.equal(sent[1].body?.reasoning_effort, "none");
+
+  await chatTurn(cfg, "s", [{ role: "user", text: "q2" }], TOOLS);
+  assert.equal(sent.length, 3, "the next call goes straight through");
+  assert.equal(sent[2].body?.reasoning_effort, "none");
+  resetProviderMemory();
+});
+
+test("openai: the memory is per model, and a model that never complained never gets reasoning_effort", async () => {
+  resetProviderMemory();
+  const sent = stubFetch(() => ok({ choices: [{ message: { content: "ok" } }] }));
+  await chatTurn({ ...openai, model: "gpt-4o" }, "s", [{ role: "user", text: "q" }], TOOLS);
+  assert.equal(sent[0].body?.reasoning_effort, undefined);
+});
+
+test("openai: any other 400 is reported as it is, with no retry", async () => {
+  resetProviderMemory();
+  const sent = stubFetch(() => status(400, { error: { message: "Invalid schema for function 'x'." } }));
+  await assert.rejects(chatTurn(openai, "s", [{ role: "user", text: "q" }], TOOLS), (e: unknown) => e instanceof ProviderError && e.status === 400);
+  assert.equal(sent.length, 1);
+});
+
+test("openai: a reasoning 400 with no tools in the request is not retried", async () => {
+  resetProviderMemory();
+  const sent = stubFetch(() => status(400, REASONING_400));
+  await assert.rejects(chatTurn(openai, "s", [{ role: "user", text: "q" }], []), (e: unknown) => e instanceof ProviderError);
+  assert.equal(sent.length, 1);
 });
 
 test("openai: tool arguments arrive as a JSON string and are parsed; bad JSON becomes {}", async () => {

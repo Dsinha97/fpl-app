@@ -367,6 +367,13 @@ async function anthropicTurn(
 
 // ---- OpenAI and OpenAI-compatible
 
+/** `${base}|${model}` pairs whose server asked for reasoning_effort "none" when tools are sent. Kept for the page's life. */
+const needsNoReasoning = new Set<string>();
+/** For tests: forget what has been learned about models. */
+export function resetProviderMemory(): void {
+  needsNoReasoning.clear();
+}
+
 async function openaiTurn(
   cfg: ProviderConfig,
   system: string,
@@ -399,26 +406,42 @@ async function openaiTurn(
 
   const base = baseOf(cfg);
   if (!base) throw new ProviderError("network", "Enter a base URL first.");
-  const data = (await request(cfg, `${base}/chat/completions`, {
-    method: "POST",
-    headers: {
-      "content-type": "application/json",
-      ...(cfg.apiKey ? { Authorization: `Bearer ${cfg.apiKey}` } : {}),
-    },
-    signal,
-    body: JSON.stringify({
-      model: cfg.model,
-      messages: wire,
-      // An empty tools array is rejected by some servers, so send the key only when there are tools.
-      ...(tools.length > 0
-        ? { tools: tools.map((t) => ({ type: "function", function: { name: t.name, description: t.description, parameters: t.parameters } })) }
-        : {}),
-      ...(opts?.temperature !== undefined ? { temperature: opts.temperature } : {}),
-      ...(opts?.maxTokens !== undefined ? { max_tokens: opts.maxTokens } : {}),
-      // Only for a local or custom server: the official OpenAI API rejects "none" on non-reasoning models.
-      ...(opts?.reasoning === "off" && cfg.kind === "openai-compatible" ? { reasoning_effort: "none" } : {}),
-    }),
-  })) as {
+  const send = (noReasoning: boolean) =>
+    request(cfg, `${base}/chat/completions`, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        ...(cfg.apiKey ? { Authorization: `Bearer ${cfg.apiKey}` } : {}),
+      },
+      signal,
+      body: JSON.stringify({
+        model: cfg.model,
+        messages: wire,
+        // An empty tools array is rejected by some servers, so send the key only when there are tools.
+        ...(tools.length > 0
+          ? { tools: tools.map((t) => ({ type: "function", function: { name: t.name, description: t.description, parameters: t.parameters } })) }
+          : {}),
+        ...(opts?.temperature !== undefined ? { temperature: opts.temperature } : {}),
+        ...(opts?.maxTokens !== undefined ? { max_tokens: opts.maxTokens } : {}),
+        // Sent up front only for a local or custom server, or once OpenAI has told us this model needs it:
+        // the official API rejects "none" on non-reasoning models.
+        ...(noReasoning || (opts?.reasoning === "off" && cfg.kind === "openai-compatible") ? { reasoning_effort: "none" } : {}),
+      }),
+    });
+
+  const modelKey = `${base}|${cfg.model}`;
+  let raw: unknown;
+  try {
+    raw = await send(needsNoReasoning.has(modelKey));
+  } catch (err) {
+    // Reasoning models such as gpt-6-luna refuse function tools on this endpoint unless reasoning is off, and say so.
+    // Retry once with it off and remember, so only a model that asks for this ever gets it.
+    if (tools.length > 0 && !needsNoReasoning.has(modelKey) && err instanceof ProviderError && err.status === 400 && /reasoning_effort/i.test(err.message)) {
+      needsNoReasoning.add(modelKey);
+      raw = await send(true);
+    } else throw err;
+  }
+  const data = raw as {
     choices: {
       finish_reason?: string | null;
       message: {
