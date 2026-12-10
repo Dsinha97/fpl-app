@@ -337,7 +337,9 @@ export function ChatPanel({ team, onTeamChange }: { team: TeamState | null; onTe
         </Alert>
       )}
 
-      <div className="space-y-4" aria-live="polite">
+      {/* pb-8: main only pads 2rem below, but the form sticks 4rem above the viewport bottom on mobile, so without this
+          it covers the last 2rem of the thread, which is where the Alerts end up. */}
+      <div className="space-y-4 pb-8 lg:pb-0" aria-live="polite">
         {turns.length === 0 && !running && (
           <div className="rounded-xl border border-border bg-card p-5">
             <h2 className="text-xl font-semibold">Ask about your team</h2>

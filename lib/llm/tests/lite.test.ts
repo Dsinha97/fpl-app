@@ -172,8 +172,10 @@ test("namedPlayers finds names in a question, ignoring short names and partial w
 
 test("transfers sheet: the engine's own headline, the move, the caveat and the card line", () => {
   const s = transfersSheet(PLAN, { ok: true });
-  assert.match(s.lead, /opening move for GW14 \(scored over the next 5 gameweeks\): Saka out, Palmer in\./);
-  assert.ok(s.lead.includes("+8.5 xP - 4 hit - 0.2 risk = +4.3"));
+  assert.match(s.lead, /opening move for GW14: Saka out, Palmer in\./);
+  assert.ok(s.lead.includes("GW14 alone: +8.5 xP - 4 hit - 0.2 risk = +4.3"), "the step figure is labelled as one gameweek");
+  assert.match(s.lead, /picked it by scoring whole plans over the next 5 gameweeks/);
+  assert.doesNotMatch(s.lead, /\(scored over/, "the horizon is not attached to the one-gameweek figure");
   assert.match(s.lead, /estimates, not forecasts/);
   assert.match(s.lead, /Apply card .* below/);
   assert.ok(s.extra.includes("Margin over the runner-up plan: 0.31"));

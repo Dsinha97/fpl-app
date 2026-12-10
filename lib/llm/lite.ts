@@ -140,13 +140,16 @@ export function transfersSheet(
   if (!open) return { lead: "The transfer planner found no plan for this squad.", extra: [] };
 
   const gw = open.gameweek;
-  const horizon = res.inputs?.horizon ? ` (scored over the ${res.inputs.horizon})` : "";
+  // The step's terms are that one gameweek's gain (eventXp is "this gameweek's gain" in lib/transfer-path.ts), not the
+  // horizon total, so the figure is labelled as GW-only and the horizon is attached to how the plan was chosen.
+  const horizon = res.inputs?.horizon ? ` The planner picked it by scoring whole plans over the ${res.inputs.horizon}.` : "";
+  const gwTerms = open.headline ? ` GW${gw} alone: ${open.headline.replace(/\.$/, "")}.` : "";
   const moves = (open.moves ?? []).map((m) => `${m.out} out, ${m.in} in`).join("; ");
   const lines: string[] = [];
   if (open.chip) {
-    lines.push(`The planner's opening step for GW${gw} uses ${open.chip}${moves ? `: ${moves}` : ""}. ${open.headline ?? ""}`.trim());
+    lines.push(`The planner's opening step for GW${gw} uses ${open.chip}${moves ? `: ${moves}` : ""}.${gwTerms}`.trim());
   } else if (moves) {
-    lines.push(`The planner's opening move for GW${gw}${horizon}: ${moves}. ${open.headline ?? ""}`.trim());
+    lines.push(`The planner's opening move for GW${gw}: ${moves}.${gwTerms}${horizon}`.trim());
   } else {
     lines.push(`The planner's opening step for GW${gw}: make no transfer. ${open.explanation ?? ""}`.trim());
   }
