@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { checkAnswer } from "../checks";
 import { checkProposal, recordPlan } from "../grounding";
-import { chipsSheet, cutToLastSentence, LITE_HELP, namedPlayers, newsSheet, routeQuestion, runLite, squadSheet, transfersSheet } from "../lite";
+import { chipsSheet, cutToLastSentence, LITE_HELP, namedPlayers, newsSheet, routeQuestion, runLite, squadSheet, transfersSheet, unsupportedClaims } from "../lite";
 import type { chatTurn } from "../providers";
 import type { AgentEvent } from "../agent";
 import type { ActionSpec } from "../actions";
@@ -326,8 +326,26 @@ test("narration that tells the manager what to do is dropped: the recommendation
 });
 
 test("narration that only describes confidence is kept", async () => {
-  const out = await runLite({ cfg, history: ask("What chips?"), env, chat: model("The margin is small and the model has not met its accuracy gate.").chat, tools: [tool("evaluate_chips", async () => CHIPS)] });
+  const out = await runLite({ cfg, history: ask("What chips?"), env, chat: model("The suggestions are estimates and the model has not met its accuracy gate.").chat, tools: [tool("evaluate_chips", async () => CHIPS)] });
   assert.match(finalText(out), /accuracy gate\.$/);
+});
+
+test("narration that mentions a margin the sheet does not have is dropped, and the user is told", async () => {
+  // Seen in the browser pass: gemma4:e2b said "The margin is small" under a squad sheet, which has no margin.
+  for (const claim of ["The margin is small, so be cautious.", "It beat the runner-up plan."]) {
+    const events: AgentEvent[] = [];
+    const out = await runLite({ cfg, history: ask("What chips?"), env, chat: model(claim).chat, tools: [tool("evaluate_chips", async () => CHIPS)], onEvent: (e) => events.push(e) });
+    assert.doesNotMatch(finalText(out), /margin is small|runner-up plan/i, claim);
+    const check = events.find((e) => e.type === "check");
+    assert.ok(check && check.type === "check" && /does not contain/.test(check.findings[0].detail), claim);
+  }
+});
+
+test("unsupportedClaims: allowed when the facts mention it, flagged when they do not", () => {
+  assert.deepEqual(unsupportedClaims("The margin is small.", "Margin over the runner-up plan: 0.31"), []);
+  assert.deepEqual(unsupportedClaims("The margin is small.", "Squad list"), ["a margin"]);
+  assert.deepEqual(unsupportedClaims("It beat the runner up.", "Squad list"), ["a runner-up"]);
+  assert.deepEqual(unsupportedClaims("Estimates only.", "Squad list"), []);
 });
 
 test("narration may repeat the engine's figures exactly", async () => {

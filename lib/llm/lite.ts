@@ -52,10 +52,24 @@ export const LITE_HELP =
   'Lite mode answers four kinds of question from this app\'s own engines: transfers, chips, news about players, and your squad. Try "What changes should I make to my team?" or "What chips should I play and when?".';
 
 const LITE_SYSTEM = `You add one short comment to an answer for a Fantasy Premier League manager. The facts are below and the answer itself is already written, so do not repeat it.
-Write at most two short sentences about how far to trust the result: whether a margin is small, and what the caveat says. Do not tell the manager what to do. Do not add timing, deadlines, reasons or players that are not in the facts. Copy any number exactly as written; never add, subtract, round or compare numbers. Never say you made or applied a change. No lists, no emoji, no greeting.`;
+Write at most two short sentences about how far to trust the result: whether a margin is small (only if the facts give a margin), and what the caveat says. Do not tell the manager what to do. Do not add timing, deadlines, reasons or players that are not in the facts. Copy any number exactly as written; never add, subtract, round or compare numbers. Never say you made or applied a change. No lists, no emoji, no greeting.`;
 
 /** Wording that tells the manager what to do. The engine's answer already says that; the narration must not add to it. */
 const GIVES_ADVICE = /\b(you should|you must|you need to|you ought to|i (would |'d )?(recommend|suggest|advise)|go ahead|play (it|the|your|this)|use (it|the|your) (chip|wildcard|bench|free|triple))\b/i;
+
+/**
+ * Concepts a small model reaches for by habit. Each is only allowed in the narration when the facts it was given
+ * mention it, so "the margin is small" cannot appear on a squad or chip sheet that has no margin.
+ */
+const NEEDS_SUPPORT: { label: string; inNarration: RegExp; inFacts: RegExp }[] = [
+  { label: "a margin", inNarration: /\bmargins?\b/i, inFacts: /\bmargins?\b/i },
+  { label: "a runner-up", inNarration: /\brunner[- ]?ups?\b/i, inFacts: /\brunner[- ]?ups?\b/i },
+];
+
+/** Labels of the concepts the narration uses that the facts never mention. Empty when it stays within the facts. */
+export function unsupportedClaims(narration: string, facts: string): string[] {
+  return NEEDS_SUPPORT.filter((c) => c.inNarration.test(narration) && !c.inFacts.test(facts)).map((c) => c.label);
+}
 
 const NARRATION: ChatOptions = { temperature: 0.2, maxTokens: 350, reasoning: "off" };
 /** The fact sheet sent to the model is cut to this, so it fits an 8k-token local context with room to spare. */
@@ -323,6 +337,13 @@ export async function runLite(opts: {
       findings.push({
         kind: "narration-dropped",
         detail: `The model's plain-words part was left out because it quoted figures the engine did not return (${bad.map((b) => b.detail).join(" ")})`,
+      });
+    } else if (unsupportedClaims(narration, facts).length > 0) {
+      const claims = unsupportedClaims(narration, facts);
+      narration = "";
+      findings.push({
+        kind: "narration-dropped",
+        detail: `The model's plain-words part was left out because it mentioned ${claims.join(" and ")} that this answer does not contain.`,
       });
     } else if (GIVES_ADVICE.test(narration)) {
       // The recommendation is the engine's. A small model that adds its own instruction is guessing.
