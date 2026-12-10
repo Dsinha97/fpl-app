@@ -4,6 +4,7 @@
 
 import { checkAnswer, type Finding } from "./checks";
 import { newGrounding } from "./grounding";
+import { withSalvage } from "./partial";
 import { chatTurn } from "./providers";
 import { compactHistory } from "./store";
 import { validateArgs } from "./validate";
@@ -45,7 +46,17 @@ const RESULT_CAP = 14_000;
  * Runs one user turn to completion. Returns the messages to append to the
  * history (assistant tool calls, tool results, the final assistant text).
  */
-export async function runAgent(opts: {
+export async function runAgent(opts: AgentOptions): Promise<ChatMessage[]> {
+  const produced: ChatMessage[] = [];
+  try {
+    return await runAgentTurn(opts, produced);
+  } catch (err) {
+    // Tool work that finished before the failure or the Stop is kept (partial.ts).
+    throw withSalvage(produced, err);
+  }
+}
+
+interface AgentOptions {
   cfg: ProviderConfig;
   history: ChatMessage[];
   /** The grounding record is created here, fresh for every turn. */
@@ -55,12 +66,13 @@ export async function runAgent(opts: {
   /** Injection points for tests. Production uses the real provider call and tool list. */
   chat?: typeof chatTurn;
   tools?: ToolDef[];
-}): Promise<ChatMessage[]> {
+}
+
+async function runAgentTurn(opts: AgentOptions, produced: ChatMessage[]): Promise<ChatMessage[]> {
   const { cfg, signal, onEvent } = opts;
   const chat = opts.chat ?? chatTurn;
   const tools = opts.tools ?? TOOLS;
   const env: ToolEnv = { ...opts.env, grounding: newGrounding() };
-  const produced: ChatMessage[] = [];
   const specs = tools.map((t) => ({ name: t.name, description: t.description, parameters: t.parameters }));
 
   // Earlier turns go to the model without the engines' raw output (see compactHistory):
@@ -91,7 +103,12 @@ export async function runAgent(opts: {
 
     const results = [];
     for (const call of turn.toolCalls) {
-      if (signal?.aborted) throw new ProviderError("aborted", "Stopped.");
+      if (signal?.aborted && results.length === 0) throw new ProviderError("aborted", "Stopped.");
+      if (signal?.aborted) {
+        // Answer the rest so the exchange stays complete and can be kept; the Stop is raised after this step.
+        results.push({ id: call.id, name: call.name, content: JSON.stringify({ error: "Stopped before this ran." }), isError: true });
+        continue;
+      }
       onEvent?.({ type: "tool-start", call });
       const started = performance.now();
       const tool = tools.find((t) => t.name === call.name);
@@ -120,6 +137,7 @@ export async function runAgent(opts: {
       onEvent?.({ type: "tool-end", call, ok, ms: Math.round(performance.now() - started) });
     }
     produced.push({ role: "tool", results });
+    if (signal?.aborted) throw new ProviderError("aborted", "Stopped.");
   }
 
   // Ran out of steps: ask once more with no tools offered so the user still gets an answer.

@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { checkAnswer } from "../checks";
 import { checkProposal, recordCaptain, recordPlan } from "../grounding";
 import { captainSheet, chipsSheet, cutToLastSentence, LITE_HELP, namedPlayers, newsSheet, routeQuestion, runLite, squadSheet, transfersSheet, unsupportedClaims } from "../lite";
+import { PartialTurnError } from "../partial";
 import type { chatTurn } from "../providers";
 import type { AgentEvent } from "../agent";
 import type { ActionSpec } from "../actions";
@@ -454,7 +455,7 @@ test("Stop during narration ends the run as aborted", async () => {
   const m = model(() => new ProviderError("aborted", "Stopped."));
   await assert.rejects(
     runLite({ cfg, history: ask("What chips?"), env, chat: m.chat, tools: [tool("evaluate_chips", async () => CHIPS)] }),
-    (e: unknown) => e instanceof ProviderError && e.kind === "aborted",
+    (e: unknown) => e instanceof PartialTurnError && e.original instanceof ProviderError && e.original.kind === "aborted",
   );
 });
 
@@ -502,4 +503,13 @@ test("the grounding record is fresh for every run", async () => {
   const silent = tool("plan_transfers", async () => PLAN);
   const out = await runLite({ cfg, history: ask("What transfers?"), env, chat: model("a.").chat, tools: [silent, propose(cards)] });
   assert.match(finalText(out), /No Apply card was made/);
+});
+
+test("a Stop during narration keeps the engine's tool row, so the user keeps what the planner returned", async () => {
+  const m = model(() => new ProviderError("aborted", "Stopped."));
+  const err = await runLite({ cfg, history: ask("What chips?"), env, chat: m.chat, tools: [tool("evaluate_chips", async () => CHIPS)] }).catch((e: unknown) => e);
+  assert.ok(err instanceof PartialTurnError);
+  assert.deepEqual(err.salvaged.map((x) => x.role), ["assistant", "tool", "assistant"]);
+  const first = err.salvaged[0];
+  assert.ok(first.role === "assistant" && first.toolCalls?.[0].name === "evaluate_chips");
 });

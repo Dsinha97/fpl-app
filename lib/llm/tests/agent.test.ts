@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { runAgent, type AgentEvent } from "../agent";
+import { PartialTurnError, salvage, stoppedNote } from "../partial";
 import type { chatTurn } from "../providers";
 import type { ToolDef, ToolEnv } from "../tools";
 import { ProviderError, type ChatMessage, type ChatTurn, type ProviderConfig, type ToolSpec } from "../types";
@@ -180,7 +181,11 @@ test("an answer cut off by the output limit is kept and flagged", async () => {
 
 test("an empty closing answer after the step cap is an error", async () => {
   const { chat } = scripted([call("echo", {}, "a"), call("echo", {}, "b"), call("echo", {}, "c"), call("echo", {}, "d"), call("echo", {}, "e"), call("echo", {}, "f"), say("")]);
-  await assert.rejects(runAgent({ cfg, history: userQ, env, chat, tools: [echo] }), (e: unknown) => e instanceof ProviderError && e.kind === "server");
+  await assert.rejects(
+    runAgent({ cfg, history: userQ, env, chat, tools: [echo] }),
+    (e: unknown) => e instanceof PartialTurnError && e.original instanceof ProviderError && e.original.kind === "server",
+    "the error is the same, now carrying the six steps of tool work",
+  );
 });
 
 test("earlier turns reach the model without their raw tool output; the current turn keeps it", async () => {
@@ -238,4 +243,52 @@ test("a grounded answer raises no check event", async () => {
   const { chat } = scripted([call("num"), say("The gain is 1.5 points.")]);
   await runAgent({ cfg, history: userQ, env, chat, tools: [num], onEvent: (e) => events.push(e) });
   assert.equal(events.some((e) => e.type === "check"), false);
+});
+
+// ------------------------------------------------------------ keeping partial work
+
+test("a failure after tool work keeps the finished tool rows and says no answer followed", async () => {
+  const { chat } = scripted([call("echo", { x: 1 }), say("")]);
+  const err = await runAgent({ cfg, history: userQ, env, chat, tools: [echo] }).catch((e: unknown) => e);
+  assert.ok(err instanceof PartialTurnError);
+  assert.ok(err.original instanceof ProviderError);
+  const kept = err.salvaged;
+  assert.deepEqual(kept.map((m) => m.role), ["assistant", "tool", "assistant"]);
+  const last = kept[2];
+  assert.ok(last.role === "assistant" && /No answer followed: The model returned an empty answer/.test(last.text));
+  assert.ok(kept[1].role === "tool" && kept[1].results[0].content.includes('"said":1'));
+});
+
+test("a failure before any tool ran throws the plain error: there is nothing to keep", async () => {
+  const { chat } = scripted([say("")]);
+  const err = await runAgent({ cfg, history: userQ, env, chat, tools: [echo] }).catch((e: unknown) => e);
+  assert.ok(err instanceof ProviderError && !(err instanceof PartialTurnError));
+});
+
+test("a Stop part-way through a step answers the calls that did not run, so the exchange stays whole", async () => {
+  const ctl = new AbortController();
+  const stopper = tool("stopper", async () => {
+    ctl.abort();
+    return { done: true };
+  });
+  const { chat } = scripted([{ text: "", toolCalls: [call("stopper", {}, "a").toolCalls[0], call("echo", {}, "b").toolCalls[0]] }]);
+  const err = await runAgent({ cfg, history: userQ, env, chat, tools: [stopper, echo], signal: ctl.signal }).catch((e: unknown) => e);
+  assert.ok(err instanceof PartialTurnError);
+  assert.ok(err.original instanceof ProviderError && err.original.kind === "aborted");
+  const toolMsg = err.salvaged[1];
+  assert.ok(toolMsg.role === "tool");
+  assert.deepEqual(toolMsg.results.map((r) => [r.id, r.isError ?? false]), [["a", false], ["b", true]]);
+  assert.match(toolMsg.results[1].content, /Stopped before this ran/);
+  const last = err.salvaged[2];
+  assert.ok(last.role === "assistant" && /^Stopped before an answer/.test(last.text));
+});
+
+test("salvage: cuts back to the last tool message, drops a dangling call, and null when no tool finished", () => {
+  const a = (id: string): ChatMessage => ({ role: "assistant", text: "", toolCalls: [{ id, name: "echo", args: {} }] });
+  const t = (id: string): ChatMessage => ({ role: "tool", results: [{ id, name: "echo", content: "{}" }] });
+  assert.equal(salvage([], new Error("x")), null);
+  assert.equal(salvage([a("1")], new Error("x")), null, "a call with no result is not kept");
+  const kept = salvage([a("1"), t("1"), a("2")], new Error("boom."));
+  assert.deepEqual(kept?.map((m) => m.role), ["assistant", "tool", "assistant"]);
+  assert.match(stoppedNote(new Error("boom.")), /^No answer followed: boom\./);
 });

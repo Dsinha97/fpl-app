@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Settings2, Square, Send, Wrench } from "lucide-react";
+import { ClipboardCopy, Settings2, Square, Send, Wrench } from "lucide-react";
 import { supabase } from "@/lib/supabase/client";
 import { loadEngineContext, type EngineContext } from "@/lib/engine-context";
 import type { PlayedChip } from "@/lib/chip-plan";
@@ -10,8 +10,10 @@ import { loadPlayedChips } from "@/lib/played-chips";
 import { listDrafts } from "@/lib/drafts";
 import type { TeamState } from "@/lib/team-state";
 import { runAgent, type AgentEvent } from "@/lib/llm/agent";
-import type { Finding } from "@/lib/llm/checks";
 import { runLite } from "@/lib/llm/lite";
+import { PartialTurnError } from "@/lib/llm/partial";
+import { appendTurnLog, buildEntry, clearTurnLog, diagnostics, loadTurnLog, type TurnLogEntry } from "@/lib/llm/turnlog";
+import type { Finding } from "@/lib/llm/checks";
 import { presetFor } from "@/lib/llm/providers";
 import { applyProposal, undoApplied, type AppliedRecord, type Proposal } from "@/lib/llm/actions";
 import { suggestQuestions } from "@/lib/llm/suggestions";
@@ -57,6 +59,8 @@ export function ChatPanel({ team, onTeamChange }: { team: TeamState | null; onTe
   const [live, setLive] = useState<{ call: ToolCall; done: boolean; ok: boolean }[]>([]);
   const [error, setError] = useState<ProviderError | string | null>(null);
   const [findings, setFindings] = useState<Finding[]>([]);
+  const [lastTurn, setLastTurn] = useState<TurnLogEntry | null>(null);
+  const [copied, setCopied] = useState<"done" | "failed" | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [confirmClear, setConfirmClear] = useState(false);
   const [ctx, setCtx] = useState<EngineContext | null>(null);
@@ -80,6 +84,8 @@ export function ChatPanel({ team, onTeamChange }: { team: TeamState | null; onTe
   const switchSquad = (next: TeamState, clearChat: boolean) => {
     if (clearChat) {
       clearHistory();
+      clearTurnLog();
+      setLastTurn(null);
       setHistory([]);
       setIgnored(new Set());
       setError(null);
@@ -94,6 +100,7 @@ export function ChatPanel({ team, onTeamChange }: { team: TeamState | null; onTe
     setCfg(loadSettings());
     setHistory(loadHistory());
     setApplied(loadApplied());
+    setLastTurn(loadTurnLog().at(-1) ?? null);
     setHydrated(true);
     /* eslint-enable react-hooks/set-state-in-effect */
   }, []);
@@ -136,6 +143,13 @@ export function ChatPanel({ team, onTeamChange }: { team: TeamState | null; onTe
       setNotice(saveHistory(base) ? null : SAVE_FAILED);
       setRunning(true);
       setLive([]);
+      setCopied(null);
+      const started = performance.now();
+      const timings: { name: string; ok: boolean; ms: number }[] = [];
+      let seen: Finding[] = [];
+      let kept: ChatMessage[] = [];
+      let outcome: TurnLogEntry["outcome"] = "answered";
+      let failure: string | undefined;
       const controller = new AbortController();
       abort.current = controller;
       try {
@@ -146,9 +160,11 @@ export function ChatPanel({ team, onTeamChange }: { team: TeamState | null; onTe
           signal: controller.signal,
           onEvent: (e: AgentEvent) => {
             if (e.type === "check") {
+              seen = e.findings;
               setFindings(e.findings);
               return;
             }
+            if (e.type === "tool-end") timings.push({ name: e.call.name, ok: e.ok, ms: e.ms });
             setLive((cur) =>
               e.type === "tool-start"
                 ? [...cur, { call: e.call, done: false, ok: true }]
@@ -156,17 +172,32 @@ export function ChatPanel({ team, onTeamChange }: { team: TeamState | null; onTe
             );
           },
         });
+        kept = produced;
         const next = [...base, ...produced];
         setHistory(next);
         setNotice(saveHistory(next) ? null : SAVE_FAILED);
-      } catch (err) {
+      } catch (caught) {
+        // Tool work that finished before the failure or the Stop stays in the thread, with the error under it.
+        let err = caught;
+        if (caught instanceof PartialTurnError) {
+          err = caught.original;
+          kept = caught.salvaged;
+          const next = [...base, ...caught.salvaged];
+          setHistory(next);
+          setNotice(saveHistory(next) ? null : SAVE_FAILED);
+        }
+        outcome = err instanceof ProviderError && err.kind === "aborted" ? "stopped" : "failed";
+        failure = err instanceof Error ? err.message : String(err);
         if (err instanceof ProviderError && err.kind === "aborted") {
           // Keep the question so the user can resend it; say nothing alarming.
-          setError("Stopped. Nothing was changed.");
+          setError(caught instanceof PartialTurnError ? "Stopped. What had finished is kept above. Nothing was changed." : "Stopped. Nothing was changed.");
         } else {
           setError(err instanceof ProviderError ? err : err instanceof Error ? err.message : "Something went wrong.");
         }
       } finally {
+        const entry = buildEntry({ cfg, question: prompt, outcome, error: failure, ms: performance.now() - started, produced: kept, tools: timings, findings: seen });
+        appendTurnLog(entry);
+        setLastTurn(entry);
         setRunning(false);
         setLive([]);
         abort.current = null;
@@ -301,6 +332,8 @@ export function ChatPanel({ team, onTeamChange }: { team: TeamState | null; onTe
                   className="min-h-11 px-3 text-danger-foreground"
                   onClick={() => {
                     clearHistory();
+                    clearTurnLog();
+                    setLastTurn(null);
                     setHistory([]);
                     setConfirmClear(false);
                   }}
@@ -434,6 +467,30 @@ export function ChatPanel({ team, onTeamChange }: { team: TeamState | null; onTe
               <p className="mt-1">These are automatic checks and can be wrong. Open the tool rows above to compare.</p>
             )}
           </Alert>
+        )}
+
+        {lastTurn && !running && turns.length > 0 && (
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-muted-foreground">
+            <span>
+              Last turn: {lastTurn.outcome === "answered" ? "answered" : lastTurn.outcome} in {(lastTurn.ms / 1000).toFixed(1)}s, {lastTurn.tools.length} tool
+              {lastTurn.tools.length === 1 ? "" : "s"}, {lastTurn.mode} mode
+            </span>
+            <Button
+              type="button"
+              variant="ghost"
+              className="min-h-11 px-3"
+              onClick={() => {
+                navigator.clipboard.writeText(diagnostics(lastTurn)).then(
+                  () => setCopied("done"),
+                  () => setCopied("failed"),
+                );
+              }}
+            >
+              <ClipboardCopy aria-hidden className="mr-1.5 size-4" /> Copy diagnostics
+            </Button>
+            {copied === "done" && <span role="status">Copied. It holds your question and the tool results, never your key.</span>}
+            {copied === "failed" && <span role="status">Your browser blocked copying.</span>}
+          </div>
         )}
 
         {error && (

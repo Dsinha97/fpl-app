@@ -8,7 +8,8 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
-    "test:llm": "npx tsx --test lib/llm/tests/*.test.ts"
+    "test:llm": "npx tsx --test lib/llm/tests/*.test.ts",
+    "eval:chat": "npx tsx scripts/chat-eval.ts"
   },
   "dependencies": {
     "@base-ui/react": "^1.6.0",

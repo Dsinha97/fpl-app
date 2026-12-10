@@ -16,6 +16,7 @@
 import { checkAnswer, type Finding } from "./checks";
 import type { AgentEvent } from "./agent";
 import { newGrounding } from "./grounding";
+import { withSalvage } from "./partial";
 import { chatTurn } from "./providers";
 import { TOOLS, XP_MODEL_CAVEAT_SHORT, type ToolDef, type ToolEnv } from "./tools";
 import { cleanFeedText } from "./untrusted";
@@ -303,7 +304,17 @@ export function squadSheet(res: SquadResult): Sheet {
 
 // ----------------------------------------------------------------- the run
 
-export async function runLite(opts: {
+export async function runLite(opts: LiteOptions): Promise<ChatMessage[]> {
+  const produced: ChatMessage[] = [];
+  try {
+    return await runLiteTurn(opts, produced);
+  } catch (err) {
+    // Engine results that finished before a failure or a Stop are kept (partial.ts).
+    throw withSalvage(produced, err);
+  }
+}
+
+interface LiteOptions {
   cfg: ProviderConfig;
   history: ChatMessage[];
   env: Omit<ToolEnv, "grounding">;
@@ -312,12 +323,13 @@ export async function runLite(opts: {
   /** Injection points for tests. */
   chat?: typeof chatTurn;
   tools?: ToolDef[];
-}): Promise<ChatMessage[]> {
+}
+
+async function runLiteTurn(opts: LiteOptions, produced: ChatMessage[]): Promise<ChatMessage[]> {
   const { cfg, signal, onEvent } = opts;
   const chat = opts.chat ?? chatTurn;
   const tools = opts.tools ?? TOOLS;
   const env: ToolEnv = { ...opts.env, grounding: newGrounding() };
-  const produced: ChatMessage[] = [];
 
   const lastUser = [...opts.history].reverse().find((m) => m.role === "user");
   const question = lastUser?.role === "user" ? lastUser.text : "";
