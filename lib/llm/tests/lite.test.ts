@@ -1,8 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { checkAnswer } from "../checks";
-import { checkProposal, recordPlan } from "../grounding";
-import { chipsSheet, cutToLastSentence, LITE_HELP, namedPlayers, newsSheet, routeQuestion, runLite, squadSheet, transfersSheet, unsupportedClaims } from "../lite";
+import { checkProposal, recordCaptain, recordPlan } from "../grounding";
+import { captainSheet, chipsSheet, cutToLastSentence, LITE_HELP, namedPlayers, newsSheet, routeQuestion, runLite, squadSheet, transfersSheet, unsupportedClaims } from "../lite";
 import type { chatTurn } from "../providers";
 import type { AgentEvent } from "../agent";
 import type { ActionSpec } from "../actions";
@@ -101,6 +101,33 @@ function propose(calls: Record<string, unknown>[]): ToolDef {
   });
 }
 
+const CAPTAIN_RES = {
+  next_gameweek: 14,
+  formation: "3-4-3",
+  captain: { id: 2, name: "Palmer", xp_this_gameweek: 7.4, fixture_difficulty: 2, confidence_pct: 88, reasons: ["Highest projected points in the squad (7.4 xP)", "Favourable fixture - FDR 2"], caveats: [] },
+  vice_captain: { id: 1, name: "Saka", xp_this_gameweek: 6.1, fixture_difficulty: 3, confidence_pct: 72, reasons: ["6.1 projected points"], caveats: ["Availability 75%"] },
+  current_captain: "Saka",
+  current_vice_captain: "Palmer",
+};
+
+/** Stand-in for pick_captain that records the engine's pick the way the real tool does. */
+function captainTool(res: object = CAPTAIN_RES, pick: { captainId: number; viceCaptainId: number | null } = { captainId: 2, viceCaptainId: 1 }): ToolDef {
+  return tool("pick_captain", async (_a, e) => {
+    recordCaptain(e.grounding, pick);
+    return res;
+  });
+}
+
+/** propose_action stand-in for captain cards, running the real grounding check. */
+function proposeCaptain(calls: Record<string, unknown>[]): ToolDef {
+  return tool("propose_action", async (args, e) => {
+    calls.push(args);
+    const spec: ActionSpec = { kind: "captain", captainId: Number(args.captain), viceCaptainId: args.vice_captain != null ? Number(args.vice_captain) : null };
+    const err = checkProposal(spec, e.grounding);
+    return err ? { ok: false, error: err } : { ok: true, proposal: { id: "p1" } };
+  });
+}
+
 function model(reply: string | ((i: number) => ChatTurn | Error)) {
   const seen: { system: string; messages: ChatMessage[]; tools: ToolSpec[]; opts?: ChatOptions }[] = [];
   const chat: typeof chatTurn = async (_cfg, system, messages, tools, _signal, opts) => {
@@ -138,7 +165,16 @@ test("routing: every question the app itself suggests goes to the right place", 
   assert.equal(routeQuestion("I have unlimited free transfers. What should I do with them?"), "transfers");
   assert.equal(routeQuestion("I have 2 free transfers. How should I use them?"), "transfers");
   assert.equal(routeQuestion("My Bench Boost is still unused. When should I play it?"), "chips");
-  assert.equal(routeQuestion("Who should I captain instead of Saka?"), "squad");
+  assert.equal(routeQuestion("Who should I captain instead of Saka?"), "captain");
+});
+
+test("routing: captain questions go to the captain route, but chips and news words win", () => {
+  assert.equal(routeQuestion("Who should I captain this week?"), "captain");
+  assert.equal(routeQuestion("Who is my vice captain?"), "captain");
+  assert.equal(routeQuestion("Who gets the armband?"), "captain");
+  assert.equal(routeQuestion("When should I play my Triple Captain?"), "chips");
+  assert.equal(routeQuestion("Is my captain injured?"), "news");
+  assert.equal(routeQuestion("Show me my squad"), "squad");
 });
 
 test("routing: a chip word beats a transfer word; news and squad words; nonsense is unknown", () => {
@@ -281,6 +317,58 @@ test("transfers: a chip opening proposes the chip, not a list of transfers", asy
   const out = await runLite({ cfg, history: ask("What transfers?"), env, chat: model("A big step.").chat, tools: [plan(PLAN_WILDCARD, [{ out_id: 11, in_id: 22 }], "wildcard"), propose(cards)] });
   assert.deepEqual(cards, [{ kind: "chip", chip: "wildcard", gameweek: 14 }]);
   assert.match(finalText(out), /uses Wildcard/);
+});
+
+test("captain sheet: the engine's pick with its reasons, the current armbands, the limit and the caveat", () => {
+  const s = captainSheet(CAPTAIN_RES, { ok: true });
+  assert.match(s.lead, /armband pick for GW14/);
+  assert.match(s.lead, /Captain: Palmer \(7\.4 xP this gameweek, confidence 88%\)\. Why: Highest projected points in the squad \(7\.4 xP\); Favourable fixture - FDR 2\./);
+  assert.match(s.lead, /Vice captain: Saka \(6\.1 xP this gameweek, confidence 72%\)\. Why: 6\.1 projected points\. Caveats: Availability 75%\./);
+  assert.match(s.lead, /Your current captain is Saka and your vice captain is Palmer\./);
+  assert.match(s.lead, /one captain and one vice captain, not a longer ranking/);
+  assert.match(s.lead, /estimates, not forecasts/);
+  assert.match(s.lead, /Apply card .* below/);
+  assert.doesNotMatch(s.lead, /\bmargin\b/i, "there is no margin in this answer, so none is quoted");
+});
+
+test("captain sheet: says when the picks already match, and when a named player is or is not picked", () => {
+  const same = { ...CAPTAIN_RES, current_captain: "Palmer", current_vice_captain: "Saka" };
+  assert.match(captainSheet(same, null).lead, /matches your current captain and vice captain/);
+  assert.match(captainSheet(CAPTAIN_RES, null, ["Palmer"]).lead, /Palmer is the engine's captain pick\./);
+  assert.match(captainSheet(CAPTAIN_RES, null, ["Saka"]).lead, /Saka is the engine's vice captain pick\./);
+  const other = captainSheet(CAPTAIN_RES, null, ["Haaland"]).lead;
+  assert.match(other, /Haaland is not the engine's captain or vice captain pick/);
+  assert.match(other, /not a verdict on Haaland/);
+});
+
+test("captain sheet: an error and a missing pick are plain statements", () => {
+  assert.match(captainSheet({ error: "The squad is empty" }, null).lead, /could not pick a captain: The squad is empty/);
+  assert.match(captainSheet({ captain: null }, null).lead, /found no captain pick/);
+});
+
+test("captain: runs pick_captain, builds the card from the engine's ids, narrates once with no tools", async () => {
+  const cards: Record<string, unknown>[] = [];
+  const m = model("The suggestion is an estimate.");
+  const out = await runLite({ cfg, history: ask("Who should I captain?"), env, chat: m.chat, tools: [captainTool(), proposeCaptain(cards)] });
+  assert.deepEqual(toolNames(out), ["pick_captain", "propose_action"]);
+  assert.deepEqual(cards, [{ kind: "captain", captain: 2, vice_captain: 1 }]);
+  assert.equal(m.seen.length, 1);
+  assert.deepEqual(m.seen[0].tools, []);
+  assert.match(finalText(out), /Captain: Palmer/);
+});
+
+test("captain: no card when the engine's picks already match the armbands", async () => {
+  const cards: Record<string, unknown>[] = [];
+  const same = { ...CAPTAIN_RES, current_captain: "Palmer", current_vice_captain: "Saka" };
+  const out = await runLite({ cfg, history: ask("Who should I captain?"), env, chat: model("Fine.").chat, tools: [captainTool(same), proposeCaptain(cards)] });
+  assert.deepEqual(toolNames(out), ["pick_captain"]);
+  assert.deepEqual(cards, []);
+});
+
+test("captain: the answer the user sees passes the full-mode answer checks", async () => {
+  const out = await runLite({ cfg, history: ask("Who should I captain?"), env, chat: model("It is an estimate.").chat, tools: [captainTool(), proposeCaptain([])] });
+  const results = out.flatMap((m) => (m.role === "tool" ? m.results.map((r) => r.content) : []));
+  assert.deepEqual(checkAnswer({ answer: finalText(out), toolsCalled: toolNames(out), toolResults: results }), []);
 });
 
 test("chips, news and squad questions each call their one tool", async () => {

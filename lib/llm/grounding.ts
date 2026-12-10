@@ -20,10 +20,12 @@ export interface Grounding {
   chipsEvaluated: boolean;
   /** `${chip}:${gameweek}` pairs the engines put forward (chip engine picks and planner steps). */
   chips: Set<string>;
+  /** Latest pick_captain result: the lineup engine's captain and vice. null = it has not run. */
+  captain: { captainId: number; viceCaptainId: number | null } | null;
 }
 
 export function newGrounding(): Grounding {
-  return { squadRead: false, transfers: null, chipsEvaluated: false, chips: new Set() };
+  return { squadRead: false, transfers: null, chipsEvaluated: false, chips: new Set(), captain: null };
 }
 
 export const pairKey = (outId: number, inId: number) => `${outId}:${inId}`;
@@ -54,14 +56,18 @@ export function recordChips(g: Grounding, picks: { chip: ChipKind; event: number
   for (const p of picks) g.chips.add(chipKey(p.chip, p.event));
 }
 
+export function recordCaptain(g: Grounding, pick: { captainId: number; viceCaptainId: number | null }): void {
+  g.captain = pick;
+}
+
 /**
  * Returns a message for the model when the proposal is not backed by this
  * turn's engine results, or null when it is. The message says what to do next,
  * because the model reads it as the tool result.
  */
 export function checkProposal(spec: ActionSpec, g: Grounding): string | null {
-  if (!g.squadRead && !g.transfers && !g.chipsEvaluated) {
-    return "Nothing has been checked this turn. Call get_squad, plan_transfers or evaluate_chips first, then propose only what they recommend.";
+  if (!g.squadRead && !g.transfers && !g.chipsEvaluated && !g.captain) {
+    return "Nothing has been checked this turn. Call get_squad, plan_transfers, evaluate_chips or pick_captain first, then propose only what they recommend.";
   }
 
   if (spec.kind === "transfers") {
@@ -89,7 +95,17 @@ export function checkProposal(spec: ActionSpec, g: Grounding): string | null {
     return null;
   }
 
-  // Captain: no engine ranks captains, so the most we can require is that the squad was read.
-  if (!g.squadRead) return "Call get_squad first so the captain choice rests on the current squad.";
+  // Captain. Once pick_captain has run, the proposal must be its pick. Without it (a model that skipped the
+  // tool) the most we can require is that the squad was read.
+  if (g.captain) {
+    if (spec.captainId !== g.captain.captainId) {
+      return "That is not the captain pick_captain returned this turn. Propose its captain, or say what it returned instead of proposing a different player.";
+    }
+    if (spec.viceCaptainId !== null && spec.viceCaptainId !== g.captain.viceCaptainId) {
+      return "That is not the vice captain pick_captain returned this turn. Use its vice captain, or leave vice_captain out.";
+    }
+    return null;
+  }
+  if (!g.squadRead) return "Call get_squad or pick_captain first so the captain choice rests on the current squad.";
   return null;
 }

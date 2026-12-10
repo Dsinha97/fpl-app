@@ -5,6 +5,7 @@
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 import {
+  candidatesAt,
   chipEntriesInForce,
   chipLabel,
   fplActiveChipAt,
@@ -15,8 +16,9 @@ import {
 import { runChipEngine } from "../chips";
 import { describe, specFromArgs } from "./actions";
 import { cleanFeedText, FEED_TEXT_NOTE } from "./untrusted";
-import { checkProposal, recordChips, recordPlan, recordSquad, type Grounding } from "./grounding";
+import { checkProposal, recordCaptain, recordChips, recordPlan, recordSquad, type Grounding } from "./grounding";
 import type { EngineContext } from "../engine-context";
+import { CAPTAIN_MODEL_NOTE, optimiseLineup, type CaptainPick } from "../lineup";
 import { confidentEntities, dedupeByUrl, type NewsRow } from "../news-feed";
 import { squadBank } from "../squad-budget";
 import { DEFAULT_DECISION_MARGIN } from "../transfer-optimizer";
@@ -126,6 +128,45 @@ const getSquad: ToolDef = {
       active_chip: chipLabel(fplActiveChipAt(team, ctx.nextEvent)),
       chips_already_played: playedChips.map((p) => ({ chip: chipLabel(p.chip), gameweek: p.event })),
       note: XP_MODEL_CAVEAT,
+    };
+  },
+};
+
+// ---------------------------------------------------------------- pick_captain
+
+const pickCaptain: ToolDef = {
+  name: "pick_captain",
+  description:
+    "Runs the app's lineup engine on the squad for the next gameweek: the best legal starting XI and the captain and vice captain it picks, each with its expected points, fixture difficulty, confidence, reasons and caveats. Use for 'who should I captain' questions. It ranks the starting XI only and returns one captain and one vice captain, not a full ranking, so do not invent a third choice. Propose its captain with propose_action kind 'captain'.",
+  parameters: { type: "object", properties: {}, additionalProperties: false },
+  async run(_args, { ctx, team, grounding }) {
+    if (team.players.length === 0) return { error: "The squad is empty, so there is no one to captain." };
+    const candidates = candidatesAt(team.players, ctx.nextEvent, ctx.predAt, ctx.lookup, ctx.isPenaltyTaker);
+    const lineup = candidates.length > 0 ? optimiseLineup(candidates) : null;
+    if (!lineup || !lineup.captain) return { error: "The lineup engine could not pick a captain for this squad." };
+
+    const out = (p: CaptainPick | null) => {
+      if (!p) return null;
+      const c = candidates.find((x) => x.playerId === p.playerId);
+      return {
+        id: p.playerId,
+        name: p.webName,
+        xp_this_gameweek: c?.xp != null ? round(c.xp) : null,
+        fixture_difficulty: c?.fdr ?? null,
+        confidence_pct: Math.round(p.confidence * 100),
+        reasons: p.reasons,
+        caveats: p.caveats,
+      };
+    };
+    recordCaptain(grounding, { captainId: lineup.captain.playerId, viceCaptainId: lineup.vice?.playerId ?? null });
+    return {
+      next_gameweek: ctx.nextEvent,
+      formation: lineup.formation,
+      captain: out(lineup.captain),
+      vice_captain: out(lineup.vice),
+      current_captain: team.captain !== null ? nameOf(ctx, team.captain) : null,
+      current_vice_captain: team.viceCaptain !== null ? nameOf(ctx, team.viceCaptain) : null,
+      note: `Only the starting XI is considered. ${CAPTAIN_MODEL_NOTE} ${XP_MODEL_CAVEAT}`,
     };
   },
 };
@@ -491,7 +532,7 @@ const searchNews: ToolDef = {
 const proposeAction: ToolDef = {
   name: "propose_action",
   description:
-    "Offer the user a change to their squad as a card with an Apply button. You cannot apply anything: the user decides. Validated against the squad rules before it is shown. Only propose a change you have already grounded in plan_transfers (use its out_id and in_id), evaluate_chips, or get_squad. kind 'transfers': moves [{out, in}] (player ids or exact names; saved as a new draft). kind 'captain': captain, optional vice_captain. kind 'chip': chip (bboost, 3xc, freehit, wildcard) and gameweek (pins it in the plan; does not activate it on FPL). One proposal per call; at most one per answer unless the user asked for alternatives. If it returns an error, say what was wrong and do not retry with invented values.",
+    "Offer the user a change to their squad as a card with an Apply button. You cannot apply anything: the user decides. Validated against the squad rules before it is shown. Only propose a change you have already grounded in plan_transfers (use its out_id and in_id), evaluate_chips, pick_captain (for a captain), or get_squad. kind 'transfers': moves [{out, in}] (player ids or exact names; saved as a new draft). kind 'captain': captain, optional vice_captain. kind 'chip': chip (bboost, 3xc, freehit, wildcard) and gameweek (pins it in the plan; does not activate it on FPL). One proposal per call; at most one per answer unless the user asked for alternatives. If it returns an error, say what was wrong and do not retry with invented values.",
   parameters: {
     type: "object",
     properties: {
@@ -528,7 +569,7 @@ const proposeAction: ToolDef = {
   },
 };
 
-export const TOOLS: ToolDef[] = [getSquad, planTransfers, evaluateChips, getNews, searchNews, proposeAction];
+export const TOOLS: ToolDef[] = [getSquad, pickCaptain, planTransfers, evaluateChips, getNews, searchNews, proposeAction];
 
 export function toolByName(name: string): ToolDef | undefined {
   return TOOLS.find((t) => t.name === name);

@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { checkProposal, newGrounding, recordChips, recordPlan, recordSquad } from "../grounding";
+import { checkProposal, newGrounding, recordCaptain, recordChips, recordPlan, recordSquad } from "../grounding";
 import type { ActionSpec } from "../actions";
 
 const transfer = (outId: number, inId: number): ActionSpec => ({ kind: "transfers", moves: [{ outId, inId }] });
@@ -79,7 +79,22 @@ test("captain: needs get_squad this turn", () => {
   const g = newGrounding();
   recordPlan(g, planWith([{ outId: 1, inId: 2 }]));
   const spec: ActionSpec = { kind: "captain", captainId: 9, viceCaptainId: null };
-  assert.match(checkProposal(spec, g) ?? "", /get_squad first/);
+  assert.match(checkProposal(spec, g) ?? "", /get_squad or pick_captain first/);
   recordSquad(g);
   assert.equal(checkProposal(spec, g), null);
+});
+
+test("captain: once pick_captain has run, only its captain and vice can be proposed", () => {
+  const g = newGrounding();
+  recordCaptain(g, { captainId: 9, viceCaptainId: 4 });
+  assert.equal(checkProposal({ kind: "captain", captainId: 9, viceCaptainId: 4 }, g), null);
+  assert.equal(checkProposal({ kind: "captain", captainId: 9, viceCaptainId: null }, g), null, "vice may be left out");
+  assert.match(checkProposal({ kind: "captain", captainId: 5, viceCaptainId: null }, g) ?? "", /not the captain pick_captain returned/);
+  assert.match(checkProposal({ kind: "captain", captainId: 9, viceCaptainId: 5 }, g) ?? "", /not the vice captain pick_captain returned/);
+});
+
+test("captain: pick_captain alone is enough to start a proposal, with no get_squad", () => {
+  const g = newGrounding();
+  recordCaptain(g, { captainId: 9, viceCaptainId: null });
+  assert.equal(checkProposal({ kind: "captain", captainId: 9, viceCaptainId: null }, g), null);
 });

@@ -22,7 +22,7 @@ import { cleanFeedText } from "./untrusted";
 import { ProviderError, type ChatMessage, type ChatOptions, type ProviderConfig, type ToolCall } from "./types";
 import type { EngineContext } from "../engine-context";
 
-export type Route = "transfers" | "chips" | "news" | "squad" | "unknown";
+export type Route = "transfers" | "chips" | "captain" | "news" | "squad" | "unknown";
 
 /** Keyword routing. Order matters: a question naming a chip is a chip question even if it says "transfer". */
 export function routeQuestion(question: string): Route {
@@ -30,7 +30,9 @@ export function routeQuestion(question: string): Route {
   if (/\b(chips?|wildcard|free hit|bench boost|triple captain|bboost|3xc)\b/.test(q)) return "chips";
   if (/\b(transfers?|replace|swap|sell|buy|bring in|improve|changes?|hits?|roll)\b/.test(q)) return "transfers";
   if (/\b(news|injur\w*|rotat\w*|doubts?|fit|fitness|suspen\w*|headlines?|latest|ruled out)\b/.test(q)) return "news";
-  if (/\b(squad|team|captain|vice|bank|budget|lineup|players?)\b/.test(q)) return "squad";
+  // After news, so "is my captain injured" is a news question. After chips, so "triple captain" stays a chip question.
+  if (/\b(captain\w*|vice|armband)\b/.test(q)) return "captain";
+  if (/\b(squad|team|bank|budget|lineup|players?)\b/.test(q)) return "squad";
   return "unknown";
 }
 
@@ -49,7 +51,7 @@ export function namedPlayers(question: string, ctx: Pick<EngineContext, "rowById
 }
 
 export const LITE_HELP =
-  'Lite mode answers four kinds of question from this app\'s own engines: transfers, chips, news about players, and your squad. Try "What changes should I make to my team?" or "What chips should I play and when?".';
+  'Lite mode answers five kinds of question from this app\'s own engines: transfers, chips, who to captain, news about players, and your squad. Try "What changes should I make to my team?" or "What chips should I play and when?".';
 
 const LITE_SYSTEM = `You add one short comment to an answer for a Fantasy Premier League manager. The facts are below and the answer itself is already written, so do not repeat it.
 Write at most two short sentences about how far to trust the result: whether a margin is small (only if the facts give a margin), and what the caveat says. Do not tell the manager what to do. Do not add timing, deadlines, reasons or players that are not in the facts. Copy any number exactly as written; never add, subtract, round or compare numbers. Never say you made or applied a change. No lists, no emoji, no greeting.`;
@@ -97,6 +99,23 @@ interface ChipsResult {
   windows?: { chip: string; from: number; to: number; blocked: string | null }[];
   best_gameweeks?: Record<string, { gameweek: number; gain: number }[]>;
   schedules?: { half: string; one_off_chips: { entries: { chip: string; gameweek: number; gain: number }[] } | null; wildcard: { gameweek: number } | null }[];
+}
+interface CaptainPickOut {
+  id: number;
+  name: string;
+  xp_this_gameweek: number | null;
+  fixture_difficulty: number | null;
+  confidence_pct: number;
+  reasons: string[];
+  caveats: string[];
+}
+interface CaptainResult {
+  error?: string;
+  next_gameweek?: number;
+  captain?: CaptainPickOut | null;
+  vice_captain?: CaptainPickOut | null;
+  current_captain?: string | null;
+  current_vice_captain?: string | null;
 }
 interface NewsResult {
   error?: string;
@@ -202,6 +221,51 @@ export function chipsSheet(res: ChipsResult): Sheet {
   return { lead: lines.join("\n"), extra: [] };
 }
 
+function describePick(p: CaptainPickOut): string {
+  const bits = [
+    p.xp_this_gameweek !== null ? `${p.xp_this_gameweek} xP this gameweek` : "no xP projection",
+    `confidence ${p.confidence_pct}%`,
+  ];
+  const why = p.reasons.length > 0 ? ` Why: ${p.reasons.join("; ")}.` : "";
+  const but = p.caveats.length > 0 ? ` Caveats: ${p.caveats.join("; ")}.` : "";
+  return `${p.name} (${bits.join(", ")}).${why}${but}`;
+}
+
+/** Says whether each player the question names is the engine's captain or vice pick, or neither. */
+export function namedCaptainNotes(named: string[], res: Pick<CaptainResult, "captain" | "vice_captain">): string[] {
+  return named.map((name) => {
+    const n = name.toLowerCase();
+    if (res.captain?.name.toLowerCase() === n) return `${name} is the engine's captain pick.`;
+    if (res.vice_captain?.name.toLowerCase() === n) return `${name} is the engine's vice captain pick.`;
+    return `${name} is not the engine's captain or vice captain pick. The engine ranks your starting XI and returns only those two, so this is not a verdict on ${name}.`;
+  });
+}
+
+export function captainSheet(
+  res: CaptainResult,
+  card: { ok: boolean; error?: string } | null,
+  named: string[] = [],
+): Sheet {
+  if (res.error) return { lead: `The lineup engine could not pick a captain: ${res.error}`, extra: [] };
+  const cap = res.captain;
+  if (!cap) return { lead: "The lineup engine found no captain pick for this squad.", extra: [] };
+
+  const lines: string[] = [`The lineup engine's armband pick for GW${res.next_gameweek}:`, `Captain: ${describePick(cap)}`];
+  if (res.vice_captain) lines.push(`Vice captain: ${describePick(res.vice_captain)}`);
+  const same = res.current_captain === cap.name && (!res.vice_captain || res.current_vice_captain === res.vice_captain.name);
+  lines.push(
+    same
+      ? "This matches your current captain and vice captain."
+      : `Your current captain is ${res.current_captain ?? "not set"} and your vice captain is ${res.current_vice_captain ?? "not set"}.`,
+  );
+  lines.push(...namedCaptainNotes(named, res));
+  lines.push("Only your starting XI is considered, so the engine returns one captain and one vice captain, not a longer ranking.");
+  lines.push(XP_MODEL_CAVEAT_SHORT);
+  if (card?.ok) lines.push("An Apply card for this is shown below. Applying it only edits a draft in this app, never your FPL team.");
+  else if (card && card.error) lines.push(`No Apply card was made: ${card.error}`);
+  return { lead: lines.join("\n\n"), extra: [] };
+}
+
 export function newsSheet(res: NewsResult): Sheet {
   if (res.error) return { lead: `The news feed could not be read: ${res.error}`, extra: [] };
   const items = (res.items ?? []).slice(0, 5);
@@ -303,6 +367,21 @@ export async function runLite(opts: {
     sheet = transfersSheet(plan, card, namedPlayers(question, env.ctx));
   } else if (route === "chips") {
     sheet = chipsSheet((await callTool("evaluate_chips", {})).value as ChipsResult);
+  } else if (route === "captain") {
+    const cap = (await callTool("pick_captain", {})).value as CaptainResult;
+    let card: { ok: boolean; error?: string } | null = null;
+    const pick = cap.captain;
+    const differs =
+      pick && (cap.current_captain !== pick.name || (cap.vice_captain != null && cap.current_vice_captain !== cap.vice_captain.name));
+    if (pick && differs) {
+      // The card is built from the engine's own ids, so a small model cannot name a different captain.
+      const out = (await callTool("propose_action", { kind: "captain", captain: pick.id, ...(cap.vice_captain ? { vice_captain: cap.vice_captain.id } : {}) })).value as {
+        ok?: boolean;
+        error?: string;
+      };
+      card = { ok: out.ok === true, error: out.error };
+    }
+    sheet = captainSheet(cap, card, namedPlayers(question, env.ctx));
   } else if (route === "news") {
     const players = namedPlayers(question, env.ctx);
     sheet = newsSheet((await callTool("get_news", players.length > 0 ? { players } : {})).value as NewsResult);

@@ -34,6 +34,7 @@ const SAVE_FAILED = "This chat could not be saved in your browser (storage is fu
 
 const TOOL_LABEL: Record<string, string> = {
   get_squad: "Read your squad",
+  pick_captain: "Picked a captain",
   plan_transfers: "Planned transfers",
   evaluate_chips: "Evaluated chips",
   get_news: "Read the app's news feed",
