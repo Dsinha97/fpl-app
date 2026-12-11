@@ -63,7 +63,7 @@ export function ActionCard({
             <Check aria-hidden className="size-4" />
             Applied. {proposal.spec.kind === "transfers" ? `Saved as "${applied.resultDraftName}".` : "Draft updated."} The chat now uses it.
           </p>
-          <Link href={`/transfers?draft=${applied.resultDraftId}`} className="text-sm underline underline-offset-2">
+          <Link href={`/transfers?draft=${encodeURIComponent(applied.resultDraftId)}`} className="text-sm underline underline-offset-2">
             Open in Transfers
           </Link>
           <Button variant="outline" className="min-h-11 px-3" onClick={onUndo} disabled={busy}>
