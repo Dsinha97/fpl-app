@@ -136,6 +136,7 @@ a reader's summary of [architecture.md](architecture.md) and [roadmap.md](roadma
 | Expected-minutes model, xP v1.6.0 (deployed 2026-10-13): gate amended to proper scoring rules; four of five criteria pass, G4 is a recorded miss | DSI-185 | M8 | [sprints/dsi-185-minutes-model.md](sprints/dsi-185-minutes-model.md) |
 | Accuracy claims — **closed on a null**: at the GW10 batch the model tied the last-5 baseline pooled and lost on no-shows and goalkeepers, so the gate was not met and no accuracy claim ships (Done in Linear 2026-11-10) | DSI-186 | M8 | [sprints/gw10-check-in.md](sprints/gw10-check-in.md) |
 | v1.6.0 follow-ups (keeper start-probability dilution; emulation-vs-live mismatch) — closed 2026-10-13, neither a confirmed regression; archived | DSI-216 | M8 | [sprints/dsi-185-minutes-model.md](sprints/dsi-185-minutes-model.md) |
+| AI chat: bring-your-own-key `/chat` over the app's own engines and news, with Lite mode, answer checks and a passphrase-encrypted remembered key (PR [#74](https://github.com/Dsinha97/fpl-app/pull/74), merged 2026-12-11; `embed-news` v3 and `search-news` v2 deployed) | DSI-226 | — | [wiki/ai-chat.md](wiki/ai-chat.md) |
 
 ## Canceled
 
