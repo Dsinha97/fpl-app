@@ -142,16 +142,16 @@
    "kind": "other",
    "git": "ignored",
    "files": {
-    "text": 1048,
+    "text": 1058,
     "docs": 0,
     "media": 4,
-    "other": 1393
+    "other": 1559
    },
    "formats": [
-    ".js 759",
-    ".map 621",
-    ".meta 318",
-    ".sst 284",
+    ".js 769",
+    ".map 631",
+    ".meta 399",
+    ".sst 363",
     ".json 246"
    ],
    "status": "unknown",
@@ -477,13 +477,13 @@
    "kind": "other",
    "git": "tracked",
    "files": {
-    "text": 129,
+    "text": 130,
     "docs": 63,
     "media": 0,
     "other": 1
    },
    "formats": [
-    ".md 115",
+    ".md 116",
     ".pdf 63",
     ".json 9",
     ".csv 3",
@@ -521,14 +521,14 @@
    "kind": "other",
    "git": "ignored",
    "files": {
-    "text": 238,
+    "text": 239,
     "docs": 0,
     "media": 0,
     "other": 0
    },
    "formats": [
     ".md 173",
-    ".json 65"
+    ".json 66"
    ],
    "status": "unknown",
    "reader": "Read",
@@ -542,13 +542,13 @@
    "kind": "other",
    "git": "tracked",
    "files": {
-    "text": 75,
+    "text": 84,
     "docs": 0,
     "media": 0,
     "other": 0
    },
    "formats": [
-    ".ts 75"
+    ".ts 84"
    ],
    "status": "unknown",
    "reader": "Read",
@@ -813,13 +813,13 @@
    "kind": "other",
    "git": "tracked",
    "files": {
-    "text": 22,
+    "text": 23,
     "docs": 0,
     "media": 0,
     "other": 1
    },
    "formats": [
-    ".ts 13",
+    ".ts 14",
     ".py 6",
     ".mjs 2",
     "(none) 1",
