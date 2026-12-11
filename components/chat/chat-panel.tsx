@@ -17,12 +17,13 @@ import type { Finding } from "@/lib/llm/checks";
 import { presetFor } from "@/lib/llm/providers";
 import { applyProposal, undoApplied, type AppliedRecord, type Proposal } from "@/lib/llm/actions";
 import { suggestQuestions } from "@/lib/llm/suggestions";
-import { clearHistory, forgetSettings, loadApplied, loadHistory, loadSettings, saveApplied, saveHistory, saveSettings, trimHistory } from "@/lib/llm/store";
+import { clearHistory, forgetSettings, loadApplied, loadHistory, loadSettings, saveApplied, saveHistory, saveSettings, trimHistory, unlockSettings } from "@/lib/llm/store";
 import { ProviderError, type ChatMessage, type ProviderConfig, type ToolCall, type ToolResult, type Usage } from "@/lib/llm/types";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 import { Alert } from "@/components/ui/alert";
 import { ChatSettings } from "./chat-settings";
+import { ChatUnlock } from "./chat-unlock";
 import { ActionCard } from "./action-card";
 import { Markdown } from "./markdown";
 
@@ -305,7 +306,39 @@ export function ChatPanel({ team, onTeamChange }: { team: TeamState | null; onTe
   }
 
   // A key that was not remembered is gone in a new session; everything else about the setup is still saved.
-  const keyMissing = !!cfg && presetFor(cfg).needsKey && !cfg.apiKey.trim();
+  const noKey = !!cfg && presetFor(cfg).needsKey && !cfg.apiKey.trim();
+  // An encrypted remembered key waits for its passphrase; any other missing key is pasted again.
+  const locked = noKey && !!cfg?.protected;
+  const keyMissing = noKey && !locked;
+
+  if (cfg && locked) {
+    return (
+      <section aria-labelledby="chat-unlock" className="mx-auto max-w-xl rounded-xl border border-border bg-card p-5">
+        <h2 id="chat-unlock" className="text-xl font-semibold">
+          Unlock your key
+        </h2>
+        <p className="mb-4 mt-1 text-sm text-muted-foreground">
+          Your key is saved on this device, encrypted. Enter your passphrase to use it in this session. Provider: {presetFor(cfg).label}, model{" "}
+          <span className="font-mono">{cfg.model}</span>.
+        </p>
+        <ChatUnlock
+          onUnlock={async (passphrase) => {
+            const next = await unlockSettings(passphrase);
+            if (next && next.apiKey) {
+              setCfg(next);
+              return true;
+            }
+            return false;
+          }}
+          onForget={() => {
+            forgetSettings();
+            setCfg(null);
+            setEditing(false);
+          }}
+        />
+      </section>
+    );
+  }
 
   if (!cfg || editing || keyMissing) {
     return (
@@ -320,9 +353,9 @@ export function ChatPanel({ team, onTeamChange }: { team: TeamState | null; onTe
           initial={cfg}
           keyMissing={keyMissing}
           onCancel={cfg && !keyMissing ? () => setEditing(false) : undefined}
-          onSave={(next) => {
-            saveSettings(next);
-            setCfg(next);
+          onSave={async (next, passphrase) => {
+            await saveSettings(next, passphrase);
+            setCfg(loadSettings());
             setEditing(false);
           }}
           onForget={() => {

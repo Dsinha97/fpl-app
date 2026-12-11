@@ -1,7 +1,8 @@
 // Chat settings and history, both in this browser and nowhere else. The API key is never sent to this app's server
-// or to Supabase; it goes only to the provider the user picked. The key itself lives in one of two places, the
-// user's choice ("Remember this key"): this tab's sessionStorage (the default, gone when the tab closes) or
-// localStorage next to the other settings.
+// or to Supabase; it goes only to the provider the user picked. The key lives in this tab's sessionStorage (the
+// default, gone when the tab closes), or, when the user chooses "Remember", in localStorage encrypted with a
+// passphrase they type once per session. A plain-text copy is never written; only one saved by an earlier version
+// can still be read.
 
 import type { AppliedRecord } from "./actions";
 import type { ChatMessage, ProviderConfig } from "./types";
@@ -29,34 +30,121 @@ function sessionSet(key: string | null): void {
   }
 }
 
-/**
- * The saved config with its key. When the key was not remembered, it comes from this tab's session, and is empty in a
- * new tab or after the browser was closed: the caller must ask for it again.
- */
-export function loadSettings(): ProviderConfig | null {
+// ---------------------------------------------------------------- the remembered key, encrypted
+
+/** An API key encrypted with a passphrase: AES-GCM, the encryption key derived by PBKDF2. Nothing here is secret. */
+interface EncryptedKey {
+  v: 1;
+  salt: string;
+  iv: string;
+  ct: string;
+}
+
+/** Slows down guessing a passphrase from a copy of the browser profile. */
+const PBKDF2_ITERATIONS = 250_000;
+/** Short passphrases fall quickly to guessing; the form enforces this. */
+export const MIN_PASSPHRASE = 8;
+
+const b64 = (bytes: Uint8Array): string => btoa(String.fromCharCode(...bytes));
+const unb64 = (text: string): Uint8Array => Uint8Array.from(atob(text), (c) => c.charCodeAt(0));
+
+async function deriveKey(passphrase: string, salt: Uint8Array): Promise<CryptoKey> {
+  const material = await crypto.subtle.importKey("raw", new TextEncoder().encode(passphrase), "PBKDF2", false, ["deriveKey"]);
+  return crypto.subtle.deriveKey(
+    { name: "PBKDF2", salt: salt as BufferSource, iterations: PBKDF2_ITERATIONS, hash: "SHA-256" },
+    material,
+    { name: "AES-GCM", length: 256 },
+    false,
+    ["encrypt", "decrypt"],
+  );
+}
+
+export async function encryptKey(apiKey: string, passphrase: string): Promise<EncryptedKey> {
+  const salt = crypto.getRandomValues(new Uint8Array(16));
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const key = await deriveKey(passphrase, salt);
+  const ct = new Uint8Array(await crypto.subtle.encrypt({ name: "AES-GCM", iv: iv as BufferSource }, key, new TextEncoder().encode(apiKey)));
+  return { v: 1, salt: b64(salt), iv: b64(iv), ct: b64(ct) };
+}
+
+/** The key, or null when the passphrase is wrong or the data was altered (AES-GCM authenticates both). */
+export async function decryptKey(enc: EncryptedKey, passphrase: string): Promise<string | null> {
   try {
-    const raw = localStorage.getItem(SETTINGS_KEY);
-    if (!raw) return null;
-    const v = JSON.parse(raw) as ProviderConfig;
-    if (!v || typeof v.kind !== "string" || typeof v.model !== "string") return null;
-    // A config saved before the option existed had its key in localStorage, so it counts as remembered.
-    if (v.remember === false) return { ...v, apiKey: sessionGet() };
-    return { ...v, remember: true };
+    const key = await deriveKey(passphrase, unb64(enc.salt));
+    const plain = await crypto.subtle.decrypt({ name: "AES-GCM", iv: unb64(enc.iv) as BufferSource }, key, unb64(enc.ct) as BufferSource);
+    return new TextDecoder().decode(plain);
   } catch {
     return null;
   }
 }
 
-/** Saves the config. With `remember` false, the key is kept for this tab only and never written to localStorage. */
-export function saveSettings(cfg: ProviderConfig): void {
-  const remember = cfg.remember !== false;
-  if (remember) {
-    localStorage.setItem(SETTINGS_KEY, JSON.stringify({ ...cfg, remember: true }));
-    sessionSet(null);
-  } else {
-    localStorage.setItem(SETTINGS_KEY, JSON.stringify({ ...cfg, apiKey: "", remember: false }));
-    sessionSet(cfg.apiKey || null);
+/** What is in localStorage: the config without its key, plus the encrypted key when one was remembered. */
+type StoredSettings = ProviderConfig & { keyEnc?: EncryptedKey };
+
+function readStored(): StoredSettings | null {
+  try {
+    const raw = localStorage.getItem(SETTINGS_KEY);
+    if (!raw) return null;
+    const v = JSON.parse(raw) as StoredSettings;
+    return v && typeof v.kind === "string" && typeof v.model === "string" ? v : null;
+  } catch {
+    return null;
   }
+}
+
+/**
+ * The saved config with its key. Where the key comes from depends on how it was saved:
+ * - not remembered: this tab's session, empty in a new session (ask for the key again);
+ * - remembered with a passphrase (`protected`): this tab's session once unlocked, empty until then (ask for the passphrase);
+ * - saved as plain text by an earlier version: read as it is, and replaced by an encrypted copy on the next save.
+ */
+export function loadSettings(): ProviderConfig | null {
+  const stored = readStored();
+  if (!stored) return null;
+  const { keyEnc, ...cfg } = stored;
+  if (cfg.remember === false) return { ...cfg, apiKey: sessionGet(), protected: false };
+  if (keyEnc) return { ...cfg, apiKey: sessionGet(), remember: true, protected: true };
+  return { ...cfg, remember: true, protected: false };
+}
+
+/**
+ * Saves the config.
+ * - `remember` false: the key is kept for this tab only and never written to localStorage.
+ * - `remember` true: the key is encrypted with `passphrase` and only the ciphertext is written. Without a passphrase, an
+ *   already-encrypted key that has not changed is kept as it is; anything else throws. A provider with no key (a
+ *   local server) has nothing to encrypt.
+ */
+export async function saveSettings(cfg: ProviderConfig, passphrase?: string): Promise<void> {
+  const { protected: _ignored, ...rest } = cfg;
+  void _ignored;
+  if (cfg.remember === false) {
+    localStorage.setItem(SETTINGS_KEY, JSON.stringify({ ...rest, apiKey: "", remember: false }));
+    sessionSet(cfg.apiKey || null);
+    return;
+  }
+  let keyEnc: EncryptedKey | undefined;
+  if (cfg.apiKey) {
+    if (passphrase) {
+      if (passphrase.length < MIN_PASSPHRASE) throw new Error(`The passphrase needs at least ${MIN_PASSPHRASE} characters.`);
+      keyEnc = await encryptKey(cfg.apiKey, passphrase);
+    } else {
+      const prior = readStored()?.keyEnc;
+      if (!prior || cfg.apiKey !== sessionGet()) throw new Error("A passphrase is needed to remember the key.");
+      keyEnc = prior;
+    }
+  }
+  localStorage.setItem(SETTINGS_KEY, JSON.stringify({ ...rest, apiKey: "", remember: true, ...(keyEnc ? { keyEnc } : {}) }));
+  sessionSet(cfg.apiKey || null);
+}
+
+/** Decrypts the remembered key with the passphrase and keeps it for this tab. Null when the passphrase is wrong. */
+export async function unlockSettings(passphrase: string): Promise<ProviderConfig | null> {
+  const keyEnc = readStored()?.keyEnc;
+  if (!keyEnc) return loadSettings();
+  const key = await decryptKey(keyEnc, passphrase);
+  if (key === null) return null;
+  sessionSet(key);
+  return loadSettings();
 }
 
 /** "Forget key": removes the key, wherever it is kept, and the chosen model. History stays until cleared. */

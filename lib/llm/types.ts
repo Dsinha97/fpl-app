@@ -14,10 +14,12 @@ export interface ProviderConfig {
   lite?: boolean;
   /**
    * Where the key is kept (store.ts). False: this tab's session only, so it is gone when the tab or browser closes.
-   * True: saved in this browser until "Forget key". Absent on a config saved before this option existed, which was
+   * True: saved in this browser, encrypted with a passphrase, until "Forget key". Absent on a config saved before this option existed, which was
    * always saved, so absent reads as true. The adapters ignore it.
    */
   remember?: boolean;
+  /** Set by the store when loading: the remembered key is encrypted. Never written. */
+  protected?: boolean;
 }
 
 /** Per-call knobs. Full mode sends none; Lite mode sets all three. */

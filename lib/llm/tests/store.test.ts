@@ -1,6 +1,6 @@
 import { test, beforeEach } from "node:test";
 import assert from "node:assert/strict";
-import { compactHistory, forgetSettings, loadHistory, loadSettings, saveHistory, saveSettings, trimHistory } from "../store";
+import { compactHistory, decryptKey, encryptKey, forgetSettings, loadHistory, loadSettings, saveHistory, saveSettings, trimHistory, unlockSettings } from "../store";
 import type { ChatMessage, ProviderConfig } from "../types";
 
 const BIG = JSON.stringify({ players: "p".repeat(2000) });
@@ -160,15 +160,17 @@ const KEY = "sk-test-key-123";
 const cfg = (over: Partial<ProviderConfig> = {}): ProviderConfig => ({ kind: "openai", apiKey: KEY, model: "gpt-x", lite: false, ...over });
 const stored = () => [...local.map.values()].join("\n");
 
-test("key storage: not remembered means the key is in the session and nowhere in localStorage", () => {
-  saveSettings(cfg({ remember: false }));
+const PASS = "correct horse battery";
+
+test("key storage: not remembered means the key is in the session and nowhere in localStorage", async () => {
+  await saveSettings(cfg({ remember: false }));
   assert.ok(!stored().includes(KEY), "never written to localStorage");
   assert.equal(session.getItem("fpl-chat-key-v1"), KEY);
-  assert.deepEqual(loadSettings(), cfg({ remember: false }), "loads whole in the same tab");
+  assert.deepEqual(loadSettings(), cfg({ remember: false, protected: false }), "loads whole in the same tab");
 });
 
-test("key storage: in a new session the other settings survive and the key is empty", () => {
-  saveSettings(cfg({ remember: false }));
+test("key storage: in a new session the other settings survive and the key is empty", async () => {
+  await saveSettings(cfg({ remember: false }));
   session.clear();
   const v = loadSettings();
   assert.equal(v?.apiKey, "");
@@ -176,38 +178,83 @@ test("key storage: in a new session the other settings survive and the key is em
   assert.equal(v?.remember, false);
 });
 
-test("key storage: remembered means the key is in localStorage and the session copy is gone", () => {
-  saveSettings(cfg({ remember: false }));
-  saveSettings(cfg({ remember: true }));
-  assert.ok(stored().includes(KEY));
-  assert.equal(session.getItem("fpl-chat-key-v1"), null);
-  assert.equal(loadSettings()?.apiKey, KEY);
+test("key storage: remembered means ciphertext in localStorage, never the key", async () => {
+  await saveSettings(cfg({ remember: true }), PASS);
+  assert.ok(!stored().includes(KEY), "no plain text on disk");
+  assert.match(stored(), /"keyEnc"/);
+  assert.equal(loadSettings()?.apiKey, KEY, "the session copy is there in the same tab");
+  assert.equal(loadSettings()?.protected, true);
 });
 
-test("key storage: switching a remembered key to not remembered removes it from localStorage", () => {
-  saveSettings(cfg({ remember: true }));
-  saveSettings(cfg({ remember: false }));
-  assert.ok(!stored().includes(KEY), "the old copy is overwritten, not left behind");
+test("key storage: a remembered key in a new session is locked until the right passphrase is given", async () => {
+  await saveSettings(cfg({ remember: true }), PASS);
+  session.clear();
+  const locked = loadSettings();
+  assert.equal(locked?.apiKey, "");
+  assert.equal(locked?.protected, true);
+  assert.equal(await unlockSettings("wrong passphrase!"), null);
+  assert.equal(loadSettings()?.apiKey, "", "a wrong passphrase unlocks nothing");
+  assert.equal((await unlockSettings(PASS))?.apiKey, KEY);
+  assert.equal(session.getItem("fpl-chat-key-v1"), KEY, "kept for this tab");
 });
 
-test("key storage: a config saved before the option existed loads with its key, as remembered", () => {
+test("key storage: encryption round trip, a fresh salt each time, and tampering is refused", async () => {
+  const a = await encryptKey(KEY, PASS);
+  const b = await encryptKey(KEY, PASS);
+  assert.notEqual(a.ct, b.ct);
+  assert.notEqual(a.salt, b.salt);
+  assert.equal(await decryptKey(a, PASS), KEY);
+  assert.equal(await decryptKey(a, "another passphrase"), null);
+  const flipped = { ...a, ct: a.ct.replace(/.$/, a.ct.endsWith("A") ? "B" : "A") };
+  assert.equal(await decryptKey(flipped, PASS), null, "AES-GCM authenticates the data");
+});
+
+test("key storage: saving remembered without a passphrase is refused, unless the encrypted key is unchanged", async () => {
+  await assert.rejects(saveSettings(cfg({ remember: true })), /passphrase is needed/);
+  await assert.rejects(saveSettings(cfg({ remember: true }), "short"), /at least 8/);
+  await saveSettings(cfg({ remember: true }), PASS);
+  const before = stored();
+  await saveSettings(cfg({ remember: true, lite: true })); // same key, session copy present: ciphertext kept
+  assert.equal(JSON.parse(stored()).keyEnc.ct, JSON.parse(before).keyEnc.ct);
+  assert.equal(loadSettings()?.lite, true);
+  await assert.rejects(saveSettings(cfg({ remember: true, apiKey: "sk-another" })), /passphrase is needed/, "a changed key needs a passphrase");
+});
+
+test("key storage: switching a remembered key to not remembered removes the ciphertext", async () => {
+  await saveSettings(cfg({ remember: true }), PASS);
+  await saveSettings(cfg({ remember: false }));
+  assert.ok(!/keyEnc/.test(stored()));
+  assert.ok(!stored().includes(KEY));
+});
+
+test("key storage: a provider with no key remembers without a passphrase", async () => {
+  await saveSettings(cfg({ kind: "openai-compatible", apiKey: "", baseUrl: "http://localhost:11434/v1", remember: true }));
+  assert.equal(loadSettings()?.protected, false);
+  assert.ok(!/keyEnc/.test(stored()));
+});
+
+test("key storage: a plain-text config saved by an earlier version still loads, and the next save encrypts it", async () => {
   local.setItem("fpl-chat-settings-v1", JSON.stringify({ kind: "anthropic", apiKey: KEY, model: "claude-x", lite: true }));
   const v = loadSettings();
   assert.equal(v?.apiKey, KEY);
   assert.equal(v?.remember, true);
+  assert.equal(v?.protected, false);
+  await saveSettings({ ...v!, remember: true }, PASS);
+  assert.ok(!stored().includes(KEY), "the plain-text copy is gone");
 });
 
-test("key storage: Forget key clears both places", () => {
-  saveSettings(cfg({ remember: false }));
+test("key storage: Forget key clears both places", async () => {
+  await saveSettings(cfg({ remember: false }));
   forgetSettings();
   assert.equal(loadSettings(), null);
   assert.equal(session.getItem("fpl-chat-key-v1"), null);
-  saveSettings(cfg({ remember: true }));
+  await saveSettings(cfg({ remember: true }), PASS);
   forgetSettings();
-  assert.ok(!stored().includes(KEY));
+  assert.equal(stored(), "");
+  assert.equal(session.getItem("fpl-chat-key-v1"), null);
 });
 
-test("key storage: blocked sessionStorage does not throw", () => {
+test("key storage: blocked sessionStorage does not throw", async () => {
   (globalThis as { sessionStorage?: unknown }).sessionStorage = {
     getItem: () => {
       throw new Error("blocked");
@@ -219,7 +266,7 @@ test("key storage: blocked sessionStorage does not throw", () => {
       throw new Error("blocked");
     },
   };
-  assert.doesNotThrow(() => saveSettings(cfg({ remember: false })));
+  await assert.doesNotReject(saveSettings(cfg({ remember: false })));
   assert.equal(loadSettings()?.apiKey, "");
   assert.doesNotThrow(() => forgetSettings());
 });

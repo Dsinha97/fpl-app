@@ -2,6 +2,8 @@
 
 One line per entry, most recent first.
 
+- 2026-12-10 — [claude] **`ai-chat.md`**: key storage rewritten for the passphrase option (a remembered key is now stored AES-GCM encrypted, with an unlock screen; plain-text storage is no longer written). Prompted by the CodeQL clear-text-storage alert on PR 74.
+
 - 2026-12-10 — [claude] New page **`ai-chat.md`** for the `/chat` harness (tools over the existing engines, Full vs Lite mode, session-only key by default, answer checks and their known limits, diagnostics and eval runner); added to `index.md` and `moc/features-and-surfaces.md`. Also corrected the `XP_MODEL_CAVEAT` comment date in `lib/llm/tools.ts` (2026-12-04 to 2026-12-03, the day the caveat was written). No sprint file exists for DSI-226 yet, so the page cites code and the plan list.
 
 - 2026-12-09 — [claude] `GEMINI.md` gained a shared-checkout and attribution rule for Antigravity (tooling only: no wiki topic page, app code or data changed, and no timeline entry was written). Antigravity works in a `.worktrees/antigravity-<topic>` worktree instead of switching or dirtying the shared checkout, claims files first, and prefixes Linear comments with `[antigravity]`. Prompted by the GW14 check-in, where its work landed uncommitted on `main` with no claim and its Linear comments appeared under the owner's name.

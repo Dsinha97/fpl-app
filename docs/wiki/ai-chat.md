@@ -60,10 +60,20 @@ Anthropic, OpenAI, Gemini, OpenRouter, Ollama and a custom OpenAI-compatible URL
 browser to the provider; this app's server and Supabase never see the key or the conversation.
 
 The key is kept for the **browser tab's session only** by default (`sessionStorage`). Ticking "Remember this key on
-this device" saves it as plain text in `localStorage` until "Forget key". A config saved before the option existed
-counts as remembered. After a session ends, provider and model are kept and the panel asks for the key again.
-Neither choice protects against a malicious script on the page. Chat history, the applied-actions record and the
-per-turn log also live in `localStorage` (`lib/llm/store.ts`).
+this device" asks for a passphrase (at least 8 characters, typed twice) and saves the key **encrypted** in
+`localStorage`: AES-GCM, with the encryption key derived from the passphrase by PBKDF2 (250,000 rounds, fresh salt
+and IV each save). The passphrase is stored nowhere. In a new session the panel shows an unlock screen; the right
+passphrase decrypts the key into `sessionStorage` for that tab, a wrong one or altered data is refused. A forgotten
+passphrase means pasting the key again. Saving other settings with the same encrypted key needs no passphrase.
+A provider with no key (a local server) has nothing to encrypt.
+
+A config saved by an earlier version holds its key as plain text. It still loads, and the next save with Remember
+on replaces it with an encrypted copy; no plain-text copy is written any more. A not-remembered key shows "Enter
+your key again" in a new session, with provider and model kept.
+
+Encryption protects the saved copy (a copied browser profile, a disk backup), not a malicious script on the page,
+which can read the unlocked key from `sessionStorage` or capture the passphrase as typed. Chat history, the
+applied-actions record and the per-turn log also live in `localStorage` (`lib/llm/store.ts`).
 
 ## Checks on the answer
 

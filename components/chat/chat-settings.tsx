@@ -8,6 +8,7 @@ import { SYSTEM_PROMPT } from "@/lib/llm/agent";
 import { describeInfo, fullModeOverheadTokens, fullModeWarning, liteRecommended, type ModelInfo } from "@/lib/llm/model-info";
 import { browserBlockedHint, guessProvider, listModels, modelInfo, PRESETS, presetFor, type ProviderPreset } from "@/lib/llm/providers";
 import { TOOLS } from "@/lib/llm/tools";
+import { MIN_PASSPHRASE } from "@/lib/llm/store";
 import { ProviderError, type ProviderConfig } from "@/lib/llm/types";
 
 /** Computed once: what full mode sends before the user's question. */
@@ -32,7 +33,8 @@ export function ChatSettings({
   initial: ProviderConfig | null;
   /** The saved config was not remembered and this is a new session: the key has to be entered again. */
   keyMissing?: boolean;
-  onSave: (cfg: ProviderConfig) => void;
+  /** `passphrase` is given when the key is remembered and has to be (re-)encrypted. */
+  onSave: (cfg: ProviderConfig, passphrase?: string) => void | Promise<void>;
   onForget: () => void;
   onCancel?: () => void;
 }) {
@@ -47,6 +49,9 @@ export function ChatSettings({
   const [lite, setLite] = useState(initial?.lite ?? false);
   // Off for a new setup: the key then lasts for this tab only. An older saved config counts as remembered.
   const [remember, setRemember] = useState(initial ? initial.remember !== false : false);
+  const [passphrase, setPassphrase] = useState("");
+  const [confirm, setConfirm] = useState("");
+  const [saving, setSaving] = useState(false);
   const liteTouched = useRef(initial?.lite !== undefined);
   const run = useRef(0);
 
@@ -135,20 +140,41 @@ export function ChatSettings({
   }, [wantsLite]);
   const fullWarning = lite ? null : fullModeWarning(info, FULL_MODE_OVERHEAD);
 
+  // A remembered key is stored encrypted, so it needs a passphrase, except when it is the already-encrypted key unchanged.
+  const hasKey = apiKey.trim().length > 0;
+  const keyUnchanged = !!initial?.protected && hasKey && apiKey.trim() === initial.apiKey;
+  const needsPassphrase = remember && hasKey && !keyUnchanged;
+  const passphraseProblem = !needsPassphrase
+    ? null
+    : passphrase.length < MIN_PASSPHRASE
+      ? `At least ${MIN_PASSPHRASE} characters.`
+      : passphrase !== confirm
+        ? "The two passphrases differ."
+        : null;
+
   return (
     <form
       className="space-y-4"
       onSubmit={(e) => {
         e.preventDefault();
-        if (!model) return;
-        onSave({
-          kind: preset.kind,
-          apiKey: apiKey.trim(),
-          baseUrl: preset.kind === "openai-compatible" ? effectiveUrl : undefined,
-          model,
-          lite,
-          remember,
-        });
+        if (!model || passphraseProblem || saving) return;
+        setSaving(true);
+        setError(null);
+        Promise.resolve(
+          onSave(
+            {
+              kind: preset.kind,
+              apiKey: apiKey.trim(),
+              baseUrl: preset.kind === "openai-compatible" ? effectiveUrl : undefined,
+              model,
+              lite,
+              remember,
+            },
+            needsPassphrase ? passphrase : undefined,
+          ),
+        )
+          .catch((err) => setError(err instanceof Error ? err.message : "Could not save."))
+          .finally(() => setSaving(false));
       }}
     >
       <Alert tone="info" icon={null}>
@@ -233,10 +259,44 @@ export function ChatSettings({
             <span className="font-medium">Remember this key on this device.</span>{" "}
             <span className="text-muted-foreground">
               {remember
-                ? "It stays saved in this browser, as plain text, until you press Forget key. Choose this only on a computer only you use."
+                ? "It is saved in this browser, encrypted with a passphrase you choose. You type the passphrase once each time you open the chat in a new session, and Forget key removes it."
                 : "It is kept for this browser tab only, and you enter it again after closing the tab or the browser."}
             </span>
           </label>
+        </div>
+      )}
+
+      {needsPassphrase && (
+        <div className="space-y-3 rounded-lg border border-border p-3">
+          <div>
+            <label htmlFor="chat-passphrase" className={LABEL}>
+              Passphrase
+            </label>
+            <input
+              id="chat-passphrase"
+              type="password"
+              autoComplete="new-password"
+              value={passphrase}
+              onChange={(e) => setPassphrase(e.target.value)}
+              className={FIELD}
+            />
+          </div>
+          <div>
+            <label htmlFor="chat-passphrase-confirm" className={LABEL}>
+              Repeat the passphrase
+            </label>
+            <input
+              id="chat-passphrase-confirm"
+              type="password"
+              autoComplete="new-password"
+              value={confirm}
+              onChange={(e) => setConfirm(e.target.value)}
+              className={FIELD}
+            />
+          </div>
+          <p className="text-sm text-muted-foreground">
+            {passphraseProblem ?? "Looks good."} The passphrase is not saved anywhere. If you forget it, paste the key again. It protects the saved copy only: it does not stop a malicious script on the page.
+          </p>
         </div>
       )}
 
@@ -309,8 +369,8 @@ export function ChatSettings({
       )}
 
       <div className="flex flex-wrap items-center gap-2">
-        <Button type="submit" className="min-h-11 px-4" disabled={!model}>
-          Save
+        <Button type="submit" className="min-h-11 px-4" disabled={!model || !!passphraseProblem || saving}>
+          {saving ? <Spinner label="Saving" /> : "Save"}
         </Button>
         {onCancel && (
           <Button type="button" variant="ghost" className="min-h-11 px-4" onClick={onCancel}>
