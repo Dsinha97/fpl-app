@@ -1,0 +1,4 @@
+# The repository stores LF; checkouts use LF too, so Windows (autocrlf) no longer warns on every touched file.
+* text=auto eol=lf
+*.png binary
+*.ico binary

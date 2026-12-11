@@ -36,6 +36,8 @@ export const NAV_GROUPS = [
       { href: "/builder", label: "Builder" },
       { href: "/scenarios", label: "Scenarios" },
       { href: "/transfers", label: "Transfers" },
+      // DSI-226: chat over the engines above. Read-only advice with your own API key.
+      { href: "/chat", label: "Ask AI" },
       // Sprint 33 — Chips merged into Transfers as its "Chip timing" tab
       // (same draft, same engine), and Review into My Team, under the
       // gameweek selector that was already a past-gameweek view. Both

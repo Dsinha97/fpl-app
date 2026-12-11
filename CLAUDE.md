@@ -22,6 +22,7 @@ front end on Cloudflare, Supabase Postgres + Edge Functions behind it.
 npm run dev          # Next dev server (Turbopack)
 npx tsc --noEmit     # typecheck — run before every commit
 npm run lint         # eslint
+npm run test:llm     # AI chat: loop, provider adapters, grounding, golden answer checks
 npm run build        # static export to out/ — must pass before pushing
 ```
 
@@ -117,6 +118,8 @@ Full module-by-module map, routes table, and data model: [docs/architecture.md](
 or `tsc --noEmit` breaks on Deno globals.
 
 ## Front-end conventions
+
+- AI chat UI (DSI-226): read [PRODUCT.md](PRODUCT.md) and [DESIGN.md](DESIGN.md), reuse existing components, and ask before inventing a token or pattern.
 
 - Everything squad-shaped consumes the shared `TeamState` (`lib/team-state.ts`). Mutations
   are pure functions returning a new state — `addPlayer`, `removePlayer`, `setCaptain`,
