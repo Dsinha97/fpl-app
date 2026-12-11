@@ -54,7 +54,8 @@ Deno.serve(
     try {
       season = await currentSeason(db);
     } catch (err) {
-      return jsonResponse({ ok: false, error: (err as Error).message }, 503);
+      console.error(`${FUNCTION_NAME}: season lookup failed: ${err instanceof Error ? err.message : String(err)}`);
+      return jsonResponse({ ok: false, error: "the news archive is unavailable right now" }, 503);
     }
     const limit = await loadRateLimit(db, season);
     const verdict = await checkRateLimit(db, FUNCTION_NAME, user.id, limit);
@@ -105,7 +106,8 @@ Deno.serve(
       const message = err instanceof Error ? err.message : String(err);
       console.error(`${FUNCTION_NAME} failed: ${message}`);
       await run.finish("error", { error: message });
-      return jsonResponse({ ok: false, error: message }, 500);
+      // The detail stays in the log and the sync-run record; the caller gets a generic message.
+      return jsonResponse({ ok: false, error: "the news search failed, try again shortly" }, 500);
     }
   }),
 );

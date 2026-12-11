@@ -30,7 +30,8 @@ Deno.serve(async (req) => {
   const { data: missing, error: missingError } = await db.rpc("news_items_missing_embeddings", { batch: BATCH });
   if (missingError) {
     console.error(`${FUNCTION_NAME}: ${missingError.message}`);
-    return jsonResponse({ ok: false, error: missingError.message }, 500);
+    // The detail stays in the log; the caller (cron) needs only to know it failed.
+    return jsonResponse({ ok: false, error: "could not read the items waiting for embeddings" }, 500);
   }
   const items = (missing ?? []) as { id: number; title: string; excerpt: string | null }[];
   if (items.length === 0) return jsonResponse({ ok: true, embedded: 0, remaining: 0 });
