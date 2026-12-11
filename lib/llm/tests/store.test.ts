@@ -1,7 +1,7 @@
-import { test } from "node:test";
+import { test, beforeEach } from "node:test";
 import assert from "node:assert/strict";
-import { compactHistory, loadHistory, saveHistory, trimHistory } from "../store";
-import type { ChatMessage } from "../types";
+import { compactHistory, forgetSettings, loadHistory, loadSettings, saveHistory, saveSettings, trimHistory } from "../store";
+import type { ChatMessage, ProviderConfig } from "../types";
 
 const BIG = JSON.stringify({ players: "p".repeat(2000) });
 const turnWith = (n: number, tool = "get_squad", content = BIG): ChatMessage[] => [
@@ -129,4 +129,97 @@ test("a cut that would leave an orphan tool result drops it", () => {
   const out = trimHistory(h);
   assert.equal(out[0].role, "user");
   assert.equal(out[0].role === "user" && out[0].text, "q99");
+});
+
+// ------------------------------------------------------------ where the API key lives
+
+function memoryStorage(): Storage & { map: Map<string, string> } {
+  const map = new Map<string, string>();
+  return {
+    map,
+    get length() {
+      return map.size;
+    },
+    clear: () => map.clear(),
+    getItem: (k: string) => map.get(k) ?? null,
+    key: (i: number) => [...map.keys()][i] ?? null,
+    removeItem: (k: string) => void map.delete(k),
+    setItem: (k: string, v: string) => void map.set(k, v),
+  };
+}
+let local = memoryStorage();
+let session = memoryStorage();
+beforeEach(() => {
+  local = memoryStorage();
+  session = memoryStorage();
+  (globalThis as { localStorage?: unknown }).localStorage = local;
+  (globalThis as { sessionStorage?: unknown }).sessionStorage = session;
+});
+
+const KEY = "sk-test-key-123";
+const cfg = (over: Partial<ProviderConfig> = {}): ProviderConfig => ({ kind: "openai", apiKey: KEY, model: "gpt-x", lite: false, ...over });
+const stored = () => [...local.map.values()].join("\n");
+
+test("key storage: not remembered means the key is in the session and nowhere in localStorage", () => {
+  saveSettings(cfg({ remember: false }));
+  assert.ok(!stored().includes(KEY), "never written to localStorage");
+  assert.equal(session.getItem("fpl-chat-key-v1"), KEY);
+  assert.deepEqual(loadSettings(), cfg({ remember: false }), "loads whole in the same tab");
+});
+
+test("key storage: in a new session the other settings survive and the key is empty", () => {
+  saveSettings(cfg({ remember: false }));
+  session.clear();
+  const v = loadSettings();
+  assert.equal(v?.apiKey, "");
+  assert.equal(v?.model, "gpt-x");
+  assert.equal(v?.remember, false);
+});
+
+test("key storage: remembered means the key is in localStorage and the session copy is gone", () => {
+  saveSettings(cfg({ remember: false }));
+  saveSettings(cfg({ remember: true }));
+  assert.ok(stored().includes(KEY));
+  assert.equal(session.getItem("fpl-chat-key-v1"), null);
+  assert.equal(loadSettings()?.apiKey, KEY);
+});
+
+test("key storage: switching a remembered key to not remembered removes it from localStorage", () => {
+  saveSettings(cfg({ remember: true }));
+  saveSettings(cfg({ remember: false }));
+  assert.ok(!stored().includes(KEY), "the old copy is overwritten, not left behind");
+});
+
+test("key storage: a config saved before the option existed loads with its key, as remembered", () => {
+  local.setItem("fpl-chat-settings-v1", JSON.stringify({ kind: "anthropic", apiKey: KEY, model: "claude-x", lite: true }));
+  const v = loadSettings();
+  assert.equal(v?.apiKey, KEY);
+  assert.equal(v?.remember, true);
+});
+
+test("key storage: Forget key clears both places", () => {
+  saveSettings(cfg({ remember: false }));
+  forgetSettings();
+  assert.equal(loadSettings(), null);
+  assert.equal(session.getItem("fpl-chat-key-v1"), null);
+  saveSettings(cfg({ remember: true }));
+  forgetSettings();
+  assert.ok(!stored().includes(KEY));
+});
+
+test("key storage: blocked sessionStorage does not throw", () => {
+  (globalThis as { sessionStorage?: unknown }).sessionStorage = {
+    getItem: () => {
+      throw new Error("blocked");
+    },
+    setItem: () => {
+      throw new Error("blocked");
+    },
+    removeItem: () => {
+      throw new Error("blocked");
+    },
+  };
+  assert.doesNotThrow(() => saveSettings(cfg({ remember: false })));
+  assert.equal(loadSettings()?.apiKey, "");
+  assert.doesNotThrow(() => forgetSettings());
 });

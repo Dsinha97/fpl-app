@@ -1,33 +1,68 @@
-// Chat settings and history, both in this browser's localStorage and nowhere
-// else. The API key is never sent to this app's server or to Supabase; it goes
-// only to the provider the user picked.
+// Chat settings and history, both in this browser and nowhere else. The API key is never sent to this app's server
+// or to Supabase; it goes only to the provider the user picked. The key itself lives in one of two places, the
+// user's choice ("Remember this key"): this tab's sessionStorage (the default, gone when the tab closes) or
+// localStorage next to the other settings.
 
 import type { AppliedRecord } from "./actions";
 import type { ChatMessage, ProviderConfig } from "./types";
 
 const SETTINGS_KEY = "fpl-chat-settings-v1";
+const SESSION_KEY_NAME = "fpl-chat-key-v1";
 const HISTORY_KEY = "fpl-chat-history-v1";
 /** Keeps localStorage and the model's context bounded. Oldest messages go first. */
 const HISTORY_CAP = 60;
 
+function sessionGet(): string {
+  try {
+    return sessionStorage.getItem(SESSION_KEY_NAME) ?? "";
+  } catch {
+    return "";
+  }
+}
+
+function sessionSet(key: string | null): void {
+  try {
+    if (key) sessionStorage.setItem(SESSION_KEY_NAME, key);
+    else sessionStorage.removeItem(SESSION_KEY_NAME);
+  } catch {
+    /* sessionStorage blocked: the key then lasts only until the page is reloaded */
+  }
+}
+
+/**
+ * The saved config with its key. When the key was not remembered, it comes from this tab's session, and is empty in a
+ * new tab or after the browser was closed: the caller must ask for it again.
+ */
 export function loadSettings(): ProviderConfig | null {
   try {
     const raw = localStorage.getItem(SETTINGS_KEY);
     if (!raw) return null;
     const v = JSON.parse(raw) as ProviderConfig;
-    return v && typeof v.kind === "string" && typeof v.model === "string" ? v : null;
+    if (!v || typeof v.kind !== "string" || typeof v.model !== "string") return null;
+    // A config saved before the option existed had its key in localStorage, so it counts as remembered.
+    if (v.remember === false) return { ...v, apiKey: sessionGet() };
+    return { ...v, remember: true };
   } catch {
     return null;
   }
 }
 
+/** Saves the config. With `remember` false, the key is kept for this tab only and never written to localStorage. */
 export function saveSettings(cfg: ProviderConfig): void {
-  localStorage.setItem(SETTINGS_KEY, JSON.stringify(cfg));
+  const remember = cfg.remember !== false;
+  if (remember) {
+    localStorage.setItem(SETTINGS_KEY, JSON.stringify({ ...cfg, remember: true }));
+    sessionSet(null);
+  } else {
+    localStorage.setItem(SETTINGS_KEY, JSON.stringify({ ...cfg, apiKey: "", remember: false }));
+    sessionSet(cfg.apiKey || null);
+  }
 }
 
-/** "Forget key": removes the key and the chosen model. History stays until cleared. */
+/** "Forget key": removes the key, wherever it is kept, and the chosen model. History stays until cleared. */
 export function forgetSettings(): void {
   localStorage.removeItem(SETTINGS_KEY);
+  sessionSet(null);
 }
 
 export function loadHistory(): ChatMessage[] {

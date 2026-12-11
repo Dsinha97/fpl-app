@@ -27,8 +27,11 @@ export function ChatSettings({
   onSave,
   onForget,
   onCancel,
+  keyMissing = false,
 }: {
   initial: ProviderConfig | null;
+  /** The saved config was not remembered and this is a new session: the key has to be entered again. */
+  keyMissing?: boolean;
   onSave: (cfg: ProviderConfig) => void;
   onForget: () => void;
   onCancel?: () => void;
@@ -42,6 +45,8 @@ export function ChatSettings({
   const [error, setError] = useState<string | null>(null);
   const [guessed, setGuessed] = useState<string | null>(null);
   const [lite, setLite] = useState(initial?.lite ?? false);
+  // Off for a new setup: the key then lasts for this tab only. An older saved config counts as remembered.
+  const [remember, setRemember] = useState(initial ? initial.remember !== false : false);
   const liteTouched = useRef(initial?.lite !== undefined);
   const run = useRef(0);
 
@@ -71,7 +76,8 @@ export function ChatSettings({
 
   // Reopening settings with a saved config: load its model list once.
   useEffect(() => {
-    if (initial) {
+    // Not with a missing key: the provider would only answer "rejected", before the user has typed anything.
+    if (initial && !keyMissing) {
       // eslint-disable-next-line react-hooks/set-state-in-effect
       void load(presetFor(initial), initial.apiKey, initial.baseUrl ?? "");
     }
@@ -141,12 +147,18 @@ export function ChatSettings({
           baseUrl: preset.kind === "openai-compatible" ? effectiveUrl : undefined,
           model,
           lite,
+          remember,
         });
       }}
     >
       <Alert tone="info" icon={null}>
         Your key is kept in this browser only and sent only to the provider you choose below. This app&apos;s server never sees it.
       </Alert>
+      {keyMissing && (
+        <Alert tone="warning" title="Enter your key again">
+          This key was not remembered, so it did not last past the end of your last session. Your provider and model are saved. Paste the key to continue.
+        </Alert>
+      )}
 
       <div>
         <label htmlFor="chat-provider" className={LABEL}>
@@ -207,6 +219,26 @@ export function ChatSettings({
         />
         {guessed && <p className="mt-1 text-sm text-muted-foreground">Looks like {guessed} key, so the provider is set to match. Change it above if that is wrong.</p>}
       </div>
+
+      {(preset.needsKey || apiKey.trim().length > 0) && (
+        <div className="flex items-start gap-3">
+          <input
+            id="chat-remember"
+            type="checkbox"
+            checked={remember}
+            onChange={(e) => setRemember(e.target.checked)}
+            className="mt-1 size-5 shrink-0"
+          />
+          <label htmlFor="chat-remember" className="text-sm">
+            <span className="font-medium">Remember this key on this device.</span>{" "}
+            <span className="text-muted-foreground">
+              {remember
+                ? "It stays saved in this browser, as plain text, until you press Forget key. Choose this only on a computer only you use."
+                : "It is kept for this browser tab only, and you enter it again after closing the tab or the browser."}
+            </span>
+          </label>
+        </div>
+      )}
 
       <div>
         <div className="mb-1 flex items-center justify-between gap-2">

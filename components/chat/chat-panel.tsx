@@ -304,18 +304,22 @@ export function ChatPanel({ team, onTeamChange }: { team: TeamState | null; onTe
     );
   }
 
-  if (!cfg || editing) {
+  // A key that was not remembered is gone in a new session; everything else about the setup is still saved.
+  const keyMissing = !!cfg && presetFor(cfg).needsKey && !cfg.apiKey.trim();
+
+  if (!cfg || editing || keyMissing) {
     return (
       <section aria-labelledby="chat-setup" className="mx-auto max-w-xl rounded-xl border border-border bg-card p-5">
         <h2 id="chat-setup" className="text-xl font-semibold">
-          {cfg ? "Key and model" : "Add your API key"}
+          {cfg ? (keyMissing ? "Enter your key" : "Key and model") : "Add your API key"}
         </h2>
         <p className="mb-4 mt-1 text-sm text-muted-foreground">
           The chat answers from this app&apos;s own engines and news, using a model you pay for. Pick a provider or a local server.
         </p>
         <ChatSettings
           initial={cfg}
-          onCancel={cfg ? () => setEditing(false) : undefined}
+          keyMissing={keyMissing}
+          onCancel={cfg && !keyMissing ? () => setEditing(false) : undefined}
           onSave={(next) => {
             saveSettings(next);
             setCfg(next);
