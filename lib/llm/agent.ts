@@ -93,7 +93,7 @@ async function runAgentTurn(opts: AgentOptions, produced: ChatMessage[]): Promis
   const past = compactHistory(opts.history);
 
   const finish = (extra: Finding[] = []): ChatMessage[] => {
-    const findings = [...extra, ...checkTurn(opts.history, produced)];
+    const findings = [...extra, ...checkTurn(opts.history, produced, env.ctx?.rules?.squadSize)];
     if (findings.length > 0) onEvent?.({ type: "check", findings });
     return produced;
   };
@@ -165,7 +165,7 @@ async function runAgentTurn(opts: AgentOptions, produced: ChatMessage[]): Promis
 }
 
 /** Runs the answer checks over what this turn produced. */
-function checkTurn(history: ChatMessage[], produced: ChatMessage[]): Finding[] {
+function checkTurn(history: ChatMessage[], produced: ChatMessage[], squadSize?: number): Finding[] {
   const last = produced[produced.length - 1];
   if (!last || last.role !== "assistant") return [];
   const calls = produced.flatMap((m) => (m.role === "assistant" ? (m.toolCalls ?? []) : []));
@@ -175,5 +175,6 @@ function checkTurn(history: ChatMessage[], produced: ChatMessage[]): Finding[] {
     toolsCalled: calls.map((c) => c.name),
     toolResults: produced.flatMap((m) => (m.role === "tool" ? m.results.map((r) => r.content) : [])),
     context: [lastUser?.role === "user" ? lastUser.text : "", ...calls.map((c) => JSON.stringify(c.args))],
+    squadSize,
   });
 }

@@ -560,3 +560,15 @@ test("runLite: a lone follow-up with nothing before it gets the help text", asyn
   const out = await runLite({ cfg, history: ask("and next week?"), env, chat: model("x").chat, tools: [] });
   assert.deepEqual(out, [{ role: "assistant", text: LITE_HELP }]);
 });
+
+test("runLite: 'you should not trust the result' is trust wording and is kept; an instruction is still dropped", async () => {
+  const run = async (narration: string) => {
+    const out = await runLite({ cfg, history: ask("What chips?"), env, chat: model(narration).chat, tools: [tool("evaluate_chips", async () => CHIPS)] });
+    const last = out[out.length - 1];
+    return last.role === "assistant" ? last.text : "";
+  };
+  assert.match(await run("You should not trust the result because the model has not met its accuracy gate."), /You should not trust the result/);
+  assert.match(await run("You should be cautious, as the model has no form term."), /You should be cautious/);
+  assert.doesNotMatch(await run("You should play the Wildcard now."), /Wildcard now/);
+  assert.doesNotMatch(await run("You should not trust it, so you should play the Free Hit."), /Free Hit\./, "trust wording does not excuse an instruction beside it");
+});

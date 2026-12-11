@@ -509,7 +509,11 @@ const searchNews: ToolDef = {
     const nameByCode = new Map<number, string>();
     for (const r of ctx.rowById.values()) nameByCode.set(r.code, r.web_name);
 
+    // The period is stated in the result, so an answer that says "the last 14 days" is quoting it, not guessing.
+    const days = Math.min(30, Math.max(1, Math.floor(Number(args.days) || 14)));
+
     return {
+      period_days: days,
       items: (body.items ?? []).map((i) => {
         const title = cleanFeedText(i.title, 200);
         const excerpt = i.excerpt ? cleanFeedText(i.excerpt, 300) : null;

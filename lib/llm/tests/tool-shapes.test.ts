@@ -210,6 +210,13 @@ test("get_news: asking about nobody the league has returns an empty list with a 
   assertShape(await run("get_news", env(), { players: ["nobody by this name"] }), { items: [], note: "string" });
 });
 
+test("search_news: states its period, the default 14 days and at most 30", async () => {
+  const days = async (args: Record<string, unknown>) => ((await run("search_news", env({ client: fakeClient() }), { query: "x", ...args })) as { period_days: number }).period_days;
+  assert.equal(await days({}), 14);
+  assert.equal(await days({ days: 5 }), 5);
+  assert.equal(await days({ days: 90 }), 30);
+});
+
 test("search_news: the shape of a hit from the edge function", async () => {
   const client = fakeClient({
     search: {
@@ -218,6 +225,7 @@ test("search_news: the shape of a hit from the edge function", async () => {
     },
   });
   assertShape(await run("search_news", env({ client }), { query: "rotation" }), {
+    period_days: "number",
     items: [
       {
         title: "string",

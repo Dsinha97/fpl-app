@@ -84,6 +84,9 @@ const LITE_SYSTEM = `You add one short comment to an answer for a Fantasy Premie
 Write at most two short sentences about how far to trust the result: whether a margin is small (only if the facts give a margin), and what the caveat says. Do not tell the manager what to do. Do not add timing, deadlines, reasons or players that are not in the facts. Copy any number exactly as written; never add, subtract, round or compare numbers. Never say you made or applied a change. No lists, no emoji, no greeting.`;
 
 /** Wording that tells the manager what to do. The engine's answer already says that; the narration must not add to it. */
+/** "You should not trust this" is the narration doing its job: it speaks about trust, not about what to do. */
+const TRUST_WORDING = /\byou should (?:not |never )?(?:trust|rely|treat|read|weigh|view|regard|be (?:cautious|careful|wary|sceptical|skeptical))\b/gi;
+
 const GIVES_ADVICE = /\b(you should|you must|you need to|you ought to|i (would |'d )?(recommend|suggest|advise)|go ahead|play (it|the|your|this)|use (it|the|your) (chip|wildcard|bench|free|triple))\b/i;
 
 /**
@@ -466,7 +469,7 @@ async function runLiteTurn(opts: LiteOptions, produced: ChatMessage[]): Promise<
         kind: "narration-dropped",
         detail: `The model's plain-words part was left out because it mentioned ${claims.join(" and ")} that this answer does not contain.`,
       });
-    } else if (GIVES_ADVICE.test(narration)) {
+    } else if (GIVES_ADVICE.test(narration.replace(TRUST_WORDING, ""))) {
       // The recommendation is the engine's. A small model that adds its own instruction is guessing.
       narration = "";
       findings.push({ kind: "narration-dropped", detail: "The model's plain-words part was left out because it gave its own advice instead of describing the engine's result." });
