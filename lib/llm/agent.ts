@@ -9,7 +9,7 @@ import { chatTurn } from "./providers";
 import { compactHistory } from "./store";
 import { validateArgs } from "./validate";
 import { TOOLS, type ToolDef, type ToolEnv } from "./tools";
-import { ProviderError, type ChatMessage, type ProviderConfig, type ToolCall } from "./types";
+import { addUsage, ProviderError, type ChatMessage, type ProviderConfig, type ToolCall, type Usage } from "./types";
 
 export const SYSTEM_PROMPT = `You are the analyst inside FPL Decision, a Fantasy Premier League decision-support app. You advise one manager about their own squad. You cannot change anything yourself. You can offer a change as a card with propose_action; only the user can apply it, and applying only edits a draft inside this app, never their FPL team. Never say you have made, applied or played anything.
 
@@ -35,6 +35,10 @@ Style
 export type AgentEvent =
   | { type: "tool-start"; call: ToolCall }
   | { type: "tool-end"; call: ToolCall; ok: boolean; ms: number }
+  /** A piece of the model's reply as it streams. Text before a tool call is the model thinking aloud, not the answer. */
+  | { type: "text"; delta: string }
+  /** Tokens the provider reported for this turn so far, summed over its calls. Sent only when it reported any. */
+  | { type: "usage"; usage: Usage }
   /** Heuristic findings on the final answer (see checks.ts). Sent only when there are some. */
   | { type: "check"; findings: Finding[] };
 
@@ -74,6 +78,15 @@ async function runAgentTurn(opts: AgentOptions, produced: ChatMessage[]): Promis
   const tools = opts.tools ?? TOOLS;
   const env: ToolEnv = { ...opts.env, grounding: newGrounding() };
   const specs = tools.map((t) => ({ name: t.name, description: t.description, parameters: t.parameters }));
+  const stream = onEvent ? { onText: (delta: string) => onEvent({ type: "text", delta }) } : undefined;
+  let total: Usage | undefined;
+  /** One model call, with the reply streamed and its usage added to the turn's total. */
+  const callModel = async (system: string, messages: ChatMessage[], toolSpecs: typeof specs) => {
+    const turn = await chat(cfg, system, messages, toolSpecs, signal, stream);
+    total = addUsage(total, turn.usage);
+    if (total) onEvent?.({ type: "usage", usage: total });
+    return turn;
+  };
 
   // Earlier turns go to the model without the engines' raw output (see compactHistory):
   // it keeps the questions and answers, and calls a tool again if it needs fresh data.
@@ -90,7 +103,7 @@ async function runAgentTurn(opts: AgentOptions, produced: ChatMessage[]): Promis
   };
 
   for (let step = 0; step < MAX_STEPS; step++) {
-    const turn = await chat(cfg, SYSTEM_PROMPT, [...past, ...produced], specs, signal);
+    const turn = await callModel(SYSTEM_PROMPT, [...past, ...produced], specs);
     if (turn.truncated && turn.toolCalls.length > 0) {
       // A tool call cut mid-way has incomplete arguments. Do not run it.
       throw new ProviderError("server", "The model ran out of output space in the middle of a tool call. Ask a narrower question, or pick a model with a larger output limit.");
@@ -141,12 +154,10 @@ async function runAgentTurn(opts: AgentOptions, produced: ChatMessage[]): Promis
   }
 
   // Ran out of steps: ask once more with no tools offered so the user still gets an answer.
-  const final = await chat(
-    cfg,
+  const final = await callModel(
     `${SYSTEM_PROMPT}\n\nYou have used all tool calls for this turn. Answer now from the results you already have, and say what you could not check.`,
     [...past, ...produced],
     [],
-    signal,
   );
   if (!final.text) throw new ProviderError("server", "The model returned an empty answer. Try again or pick another model.");
   produced.push({ role: "assistant", text: final.text, raw: final.raw });

@@ -18,7 +18,7 @@ import { presetFor } from "@/lib/llm/providers";
 import { applyProposal, undoApplied, type AppliedRecord, type Proposal } from "@/lib/llm/actions";
 import { suggestQuestions } from "@/lib/llm/suggestions";
 import { clearHistory, forgetSettings, loadApplied, loadHistory, loadSettings, saveApplied, saveHistory, saveSettings, trimHistory } from "@/lib/llm/store";
-import { ProviderError, type ChatMessage, type ProviderConfig, type ToolCall, type ToolResult } from "@/lib/llm/types";
+import { ProviderError, type ChatMessage, type ProviderConfig, type ToolCall, type ToolResult, type Usage } from "@/lib/llm/types";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 import { Alert } from "@/components/ui/alert";
@@ -31,6 +31,9 @@ const FALLBACK_STARTERS = [
   { text: "What changes should I make to my team to improve it?", reason: "A review of your squad against the transfer planner" },
   { text: "What chips should I play and when?", reason: "Values each chip over the rest of the season" },
 ];
+
+/** How long loaded engine data is trusted once the tab is hidden and shown again. */
+const CONTEXT_STALE_MS = 10 * 60_000;
 
 const SAVE_FAILED = "This chat could not be saved in your browser (storage is full or blocked), so it will be gone if you reload the page.";
 
@@ -59,6 +62,8 @@ export function ChatPanel({ team, onTeamChange }: { team: TeamState | null; onTe
   const [live, setLive] = useState<{ call: ToolCall; done: boolean; ok: boolean }[]>([]);
   const [error, setError] = useState<ProviderError | string | null>(null);
   const [findings, setFindings] = useState<Finding[]>([]);
+  /** The reply as it streams in. Cleared when the model starts a tool call, since text before one is not the answer. */
+  const [liveText, setLiveText] = useState("");
   const [lastTurn, setLastTurn] = useState<TurnLogEntry | null>(null);
   const [copied, setCopied] = useState<"done" | "failed" | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -73,6 +78,8 @@ export function ChatPanel({ team, onTeamChange }: { team: TeamState | null; onTe
   const [drafts, setDrafts] = useState<TeamState[]>([]);
   const [pendingSquad, setPendingSquad] = useState<TeamState | null>(null);
   const abort = useRef<AbortController | null>(null);
+  const liveBuffer = useRef("");
+  const liveFrame = useRef<number | null>(null);
   const endRef = useRef<HTMLDivElement>(null);
 
   // Re-read the saved squads whenever the active one changes (an applied transfer creates a new draft).
@@ -107,11 +114,38 @@ export function ChatPanel({ team, onTeamChange }: { team: TeamState | null; onTe
 
   useEffect(() => {
     let cancelled = false;
+    let loadedAt = Date.now();
+    let refreshing = false;
     loadEngineContext(supabase)
-      .then((c) => !cancelled && setCtx(c))
+      .then((c) => {
+        if (cancelled) return;
+        loadedAt = Date.now();
+        setCtx(c);
+      })
       .catch((e) => !cancelled && setCtxError(e instanceof Error ? e.message : "Could not load the app's data."));
+
+    // Projections and prices change while a tab sits open. When the tab comes back after a while, load them again.
+    // Quiet by design: the old data stays in use until the new data arrives, and a failed refresh keeps it.
+    const onVisible = () => {
+      if (document.visibilityState !== "visible" || refreshing || Date.now() - loadedAt < CONTEXT_STALE_MS) return;
+      refreshing = true;
+      loadEngineContext(supabase)
+        .then((c) => {
+          if (cancelled) return;
+          loadedAt = Date.now();
+          setCtx(c);
+        })
+        .catch(() => {
+          /* keep the data already loaded; the next return to the tab tries again */
+        })
+        .finally(() => {
+          refreshing = false;
+        });
+    };
+    document.addEventListener("visibilitychange", onVisible);
     return () => {
       cancelled = true;
+      document.removeEventListener("visibilitychange", onVisible);
     };
   }, []);
 
@@ -147,6 +181,9 @@ export function ChatPanel({ team, onTeamChange }: { team: TeamState | null; onTe
       const started = performance.now();
       const timings: { name: string; ok: boolean; ms: number }[] = [];
       let seen: Finding[] = [];
+      let tokens: Usage | undefined;
+      liveBuffer.current = "";
+      setLiveText("");
       let kept: ChatMessage[] = [];
       let outcome: TurnLogEntry["outcome"] = "answered";
       let failure: string | undefined;
@@ -163,6 +200,23 @@ export function ChatPanel({ team, onTeamChange }: { team: TeamState | null; onTe
               seen = e.findings;
               setFindings(e.findings);
               return;
+            }
+            if (e.type === "usage") {
+              tokens = e.usage;
+              return;
+            }
+            if (e.type === "text") {
+              // One paint per frame, not one per token.
+              liveBuffer.current += e.delta;
+              liveFrame.current ??= requestAnimationFrame(() => {
+                liveFrame.current = null;
+                setLiveText(liveBuffer.current);
+              });
+              return;
+            }
+            if (e.type === "tool-start") {
+              liveBuffer.current = "";
+              setLiveText("");
             }
             if (e.type === "tool-end") timings.push({ name: e.call.name, ok: e.ok, ms: e.ms });
             setLive((cur) =>
@@ -195,9 +249,13 @@ export function ChatPanel({ team, onTeamChange }: { team: TeamState | null; onTe
           setError(err instanceof ProviderError ? err : err instanceof Error ? err.message : "Something went wrong.");
         }
       } finally {
-        const entry = buildEntry({ cfg, question: prompt, outcome, error: failure, ms: performance.now() - started, produced: kept, tools: timings, findings: seen });
+        const entry = buildEntry({ cfg, question: prompt, outcome, error: failure, ms: performance.now() - started, produced: kept, tools: timings, findings: seen, tokens });
         appendTurnLog(entry);
         setLastTurn(entry);
+        if (liveFrame.current !== null) cancelAnimationFrame(liveFrame.current);
+        liveFrame.current = null;
+        liveBuffer.current = "";
+        setLiveText("");
         setRunning(false);
         setLive([]);
         abort.current = null;
@@ -442,7 +500,12 @@ export function ChatPanel({ team, onTeamChange }: { team: TeamState | null; onTe
                 {l.done && !l.ok && <span className="text-danger">failed</span>}
               </p>
             ))}
-            {live.every((l) => l.done) && (
+            {liveText && (
+              <article className="rounded-xl border border-border bg-card p-4 sm:p-5">
+                <Markdown text={liveText} />
+              </article>
+            )}
+            {live.every((l) => l.done) && !liveText && (
               <p className="flex items-center gap-2 text-sm text-muted-foreground">
                 <Spinner /> Thinking
               </p>
@@ -473,7 +536,7 @@ export function ChatPanel({ team, onTeamChange }: { team: TeamState | null; onTe
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-muted-foreground">
             <span>
               Last turn: {lastTurn.outcome === "answered" ? "answered" : lastTurn.outcome} in {(lastTurn.ms / 1000).toFixed(1)}s, {lastTurn.tools.length} tool
-              {lastTurn.tools.length === 1 ? "" : "s"}, {lastTurn.mode} mode
+              {lastTurn.tools.length === 1 ? "" : "s"}, {lastTurn.mode} mode{tokenText(lastTurn.tokens)}
             </span>
             <Button
               type="button"
@@ -538,6 +601,17 @@ export function ChatPanel({ team, onTeamChange }: { team: TeamState | null; onTe
       </form>
     </div>
   );
+}
+
+/** ", 1,234 tokens in, 56 out (90 cached)" for what the provider reported; nothing when it reported none. */
+function tokenText(u: Usage | undefined): string {
+  if (!u) return "";
+  const n = (x: number) => x.toLocaleString("en-US");
+  const parts: string[] = [];
+  if (u.input !== undefined) parts.push(`${n(u.input)} tokens in`);
+  if (u.output !== undefined) parts.push(`${n(u.output)} out`);
+  if (parts.length === 0) return "";
+  return `, ${parts.join(", ")}${u.cached ? ` (${n(u.cached)} of the input cached)` : ""}`;
 }
 
 function errorTitle(e: ProviderError): string {

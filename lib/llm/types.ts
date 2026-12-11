@@ -20,6 +20,30 @@ export interface ChatOptions {
   maxTokens?: number;
   /** Turn thinking off where the server supports it (Ollama's reasoning_effort). Thinking can use the whole output budget and return an empty answer. */
   reasoning?: "off";
+  /**
+   * When set, the reply is streamed and this is called with each piece of text as it arrives. The returned turn is the
+   * same as without streaming. Text that comes before a tool call is reported too; the caller decides what to show.
+   */
+  onText?: (delta: string) => void;
+}
+
+/** What a provider reports it counted for one call. Fields a provider does not report are left out, never guessed. */
+export interface Usage {
+  input?: number;
+  output?: number;
+  /** Input tokens read back from the provider's prompt cache, where it says so. */
+  cached?: number;
+}
+
+/** Adds usage across calls. A field is present in the total only if some call reported it. */
+export function addUsage(a: Usage | undefined, b: Usage | undefined): Usage | undefined {
+  if (!a) return b;
+  if (!b) return a;
+  const out: Usage = {};
+  for (const k of ["input", "output", "cached"] as const) {
+    if (a[k] !== undefined || b[k] !== undefined) out[k] = (a[k] ?? 0) + (b[k] ?? 0);
+  }
+  return out;
 }
 
 export interface ToolCall {
@@ -61,6 +85,7 @@ export interface ChatTurn {
   raw?: unknown;
   /** The provider stopped because it reached its output limit, so the text or the tool call may be cut off. */
   truncated?: boolean;
+  usage?: Usage;
 }
 
 export type ProviderErrorKind = "auth" | "rate" | "credit" | "network" | "local-blocked" | "aborted" | "server";

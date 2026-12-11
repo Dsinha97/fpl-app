@@ -4,7 +4,7 @@
 // The key and the base URL are never recorded.
 
 import type { Finding } from "./checks";
-import type { ChatMessage, ProviderConfig } from "./types";
+import type { ChatMessage, ProviderConfig, Usage } from "./types";
 
 const LOG_KEY = "fpl-chat-turnlog-v1";
 const LOG_CAP = 30;
@@ -25,6 +25,8 @@ export interface TurnLogEntry {
   steps: number;
   tools: { name: string; ok: boolean; ms: number }[];
   findings: { kind: string; detail: string }[];
+  /** Tokens the provider reported for the turn, summed over its calls. Absent when it reported none (not zero). */
+  tokens?: Usage;
   /** The model stopped at its output limit (a "truncated" finding). */
   truncated: boolean;
   /** The finished answer, or the note saying no answer followed. */
@@ -46,6 +48,7 @@ export function buildEntry(input: {
   /** Per-call timing and success, from the tool events. */
   tools: { name: string; ok: boolean; ms: number }[];
   findings: Finding[];
+  tokens?: Usage;
   now?: Date;
 }): TurnLogEntry {
   const results = new Map<string, string>();
@@ -66,6 +69,7 @@ export function buildEntry(input: {
     steps: input.produced.filter((m) => m.role === "assistant").length,
     tools: input.tools,
     findings: input.findings.map((f) => ({ kind: f.kind, detail: f.detail })),
+    ...(input.tokens ? { tokens: input.tokens } : {}),
     truncated: input.findings.some((f) => f.kind === "truncated"),
     answer: last?.role === "assistant" ? last.text : "",
     calls,
@@ -83,6 +87,7 @@ export function diagnostics(e: TurnLogEntry): string {
     ...(e.error ? { error: e.error } : {}),
     ms: e.ms,
     steps: e.steps,
+    ...(e.tokens ? { tokens: e.tokens } : {}),
     truncated: e.truncated,
     tools: e.tools,
     findings: e.findings,

@@ -2,8 +2,8 @@
 // nothing here touches the app's server. Each adapter maps the shared
 // ChatMessage shape to one vendor's wire format and back.
 //
-// Not streamed: a turn returns when the model finishes. The agent loop passes an
-// AbortSignal, so Stop works, but the answer appears whole.
+// Streaming is opt-in per call (ChatOptions.onText). Without it a turn returns when the model finishes. Either way the
+// reply is turned into the same shape before the shared parsing runs, so streaming adds no second reading of a reply.
 
 import {
   ProviderError,
@@ -14,7 +14,9 @@ import {
   type ProviderKind,
   type ToolCall,
   type ToolSpec,
+  type Usage,
 } from "./types";
+import { readSse, type SseEvent } from "./sse";
 import { parseOllamaShow, type ModelInfo } from "./model-info";
 
 const ANTHROPIC_URL = "https://api.anthropic.com/v1";
@@ -142,14 +144,25 @@ export const retryPolicy = {
     }),
 };
 
-async function request(
+async function request(cfg: Pick<ProviderConfig, "kind" | "baseUrl">, url: string, init: RequestInit): Promise<unknown> {
+  return retrying(init, async () => (await openResponse(cfg, url, init)).json());
+}
+
+/** Streams a reply: retries the opening request like `request`, then hands each server-sent event to `onEvent`. */
+async function requestStream(
   cfg: Pick<ProviderConfig, "kind" | "baseUrl">,
   url: string,
   init: RequestInit,
-): Promise<unknown> {
+  onEvent: (e: SseEvent) => void,
+): Promise<void> {
+  const res = await retrying(init, () => openResponse(cfg, url, init));
+  await readSse(res, onEvent);
+}
+
+async function retrying<T>(init: RequestInit, run: () => Promise<T>): Promise<T> {
   for (let attempt = 0; ; attempt++) {
     try {
-      return await requestOnce(cfg, url, init);
+      return await run();
     } catch (err) {
       const busy = err instanceof ProviderError && (err.kind === "rate" || (err.kind === "server" && (err.status ?? 0) >= 500));
       if (!busy || attempt >= retryPolicy.retries || init.signal?.aborted) throw err;
@@ -160,11 +173,12 @@ async function request(
   }
 }
 
-async function requestOnce(
+/** Sends the request and returns the Response when the provider accepted it; maps every failure to a ProviderError. */
+async function openResponse(
   cfg: Pick<ProviderConfig, "kind" | "baseUrl">,
   url: string,
   init: RequestInit,
-): Promise<unknown> {
+): Promise<Response> {
   let res: Response;
   try {
     res = await fetch(url, init);
@@ -183,7 +197,7 @@ async function requestOnce(
     );
   }
 
-  if (res.ok) return res.json();
+  if (res.ok) return res;
 
   let detail = "";
   try {
@@ -351,13 +365,14 @@ async function anthropicTurn(
     return { role: "assistant", content };
   });
 
-  const data = (await request(cfg, `${ANTHROPIC_URL}/messages`, {
+  const init: RequestInit = {
     method: "POST",
     headers: anthropicHeaders(cfg.apiKey),
     signal,
     body: JSON.stringify({
       model: cfg.model,
       max_tokens: opts?.maxTokens ?? 4096,
+      ...(opts?.onText ? { stream: true } : {}),
       ...(opts?.temperature !== undefined ? { temperature: opts.temperature } : {}),
       // The system prompt and tool list are identical on every call of every turn, so mark them
       // cacheable: the provider reads them back at a fraction of the cost and latency.
@@ -370,12 +385,11 @@ async function anthropicTurn(
         ...(i === tools.length - 1 ? { cache_control: { type: "ephemeral" } } : {}),
       })),
     }),
-  })) as {
-    content: { type: string; text?: string; id?: string; name?: string; input?: unknown }[];
-    stop_reason?: string;
   };
+  const data = (opts?.onText ? await streamAnthropic(cfg, `${ANTHROPIC_URL}/messages`, init, opts.onText) : await request(cfg, `${ANTHROPIC_URL}/messages`, init)) as AnthropicReply;
 
   return {
+    usage: anthropicUsage(data.usage),
     text: data.content
       .filter((b) => b.type === "text")
       .map((b) => b.text ?? "")
@@ -385,6 +399,81 @@ async function anthropicTurn(
       .filter((b) => b.type === "tool_use")
       .map((b) => ({ id: b.id as string, name: b.name as string, args: parseArgs(b.input) })),
     truncated: data.stop_reason === "max_tokens",
+  };
+}
+
+interface AnthropicUsage {
+  input_tokens?: number;
+  output_tokens?: number;
+  cache_read_input_tokens?: number;
+}
+interface AnthropicReply {
+  content: { type: string; text?: string; id?: string; name?: string; input?: unknown }[];
+  stop_reason?: string;
+  usage?: AnthropicUsage;
+}
+
+const num = (v: unknown): number | undefined => (typeof v === "number" && Number.isFinite(v) ? v : undefined);
+/** Drops fields the provider did not report, and returns undefined when it reported none. */
+function usageOf(u: Usage): Usage | undefined {
+  const out: Usage = {};
+  if (u.input !== undefined) out.input = u.input;
+  if (u.output !== undefined) out.output = u.output;
+  if (u.cached !== undefined) out.cached = u.cached;
+  return Object.keys(out).length > 0 ? out : undefined;
+}
+
+// Anthropic's input_tokens counts only the part not served from cache, so cached reads are added back to show the
+// size of the prompt, and are reported separately too.
+function anthropicUsage(u: AnthropicUsage | undefined): Usage | undefined {
+  if (!u) return undefined;
+  const fresh = num(u.input_tokens);
+  const cached = num(u.cache_read_input_tokens);
+  return usageOf({ input: fresh === undefined && cached === undefined ? undefined : (fresh ?? 0) + (cached ?? 0), output: num(u.output_tokens), cached });
+}
+
+/** Reads Anthropic's event stream into the same object the non-streamed call returns. */
+async function streamAnthropic(cfg: ProviderConfig, url: string, init: RequestInit, onText: (d: string) => void): Promise<AnthropicReply> {
+  const blocks: { type: string; text: string; id?: string; name?: string; json: string }[] = [];
+  let stop: string | undefined;
+  const usage: AnthropicUsage = {};
+  await requestStream(cfg, url, init, (e) => {
+    let d: Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
+    try {
+      d = JSON.parse(e.data);
+    } catch {
+      return;
+    }
+    switch (d.type) {
+      case "message_start":
+        Object.assign(usage, d.message?.usage ?? {});
+        break;
+      case "content_block_start":
+        blocks[d.index] = { type: d.content_block?.type, text: d.content_block?.text ?? "", id: d.content_block?.id, name: d.content_block?.name, json: "" };
+        break;
+      case "content_block_delta": {
+        const b = blocks[d.index];
+        if (!b) break;
+        if (d.delta?.type === "text_delta") {
+          b.text += d.delta.text ?? "";
+          if (d.delta.text) onText(d.delta.text);
+        } else if (d.delta?.type === "input_json_delta") b.json += d.delta.partial_json ?? "";
+        break;
+      }
+      case "message_delta":
+        stop = d.delta?.stop_reason ?? stop;
+        if (d.usage?.output_tokens !== undefined) usage.output_tokens = d.usage.output_tokens;
+        break;
+      case "error":
+        throw new ProviderError("server", `The provider stopped the reply: ${d.error?.message ?? "unknown error"}`);
+    }
+  });
+  return {
+    content: blocks
+      .filter(Boolean)
+      .map((b) => (b.type === "tool_use" ? { type: "tool_use", id: b.id, name: b.name, input: b.json } : { type: b.type, text: b.text })),
+    stop_reason: stop,
+    usage,
   };
 }
 
@@ -429,8 +518,8 @@ async function openaiTurn(
 
   const base = baseOf(cfg);
   if (!base) throw new ProviderError("network", "Enter a base URL first.");
-  const send = (noReasoning: boolean) =>
-    request(cfg, `${base}/chat/completions`, {
+  const send = (noReasoning: boolean) => {
+    const init: RequestInit = {
       method: "POST",
       headers: {
         "content-type": "application/json",
@@ -440,6 +529,7 @@ async function openaiTurn(
       body: JSON.stringify({
         model: cfg.model,
         messages: wire,
+        ...(opts?.onText ? { stream: true, stream_options: { include_usage: true } } : {}),
         // An empty tools array is rejected by some servers, so send the key only when there are tools.
         ...(tools.length > 0
           ? { tools: tools.map((t) => ({ type: "function", function: { name: t.name, description: t.description, parameters: t.parameters } })) }
@@ -450,7 +540,9 @@ async function openaiTurn(
         // the official API rejects "none" on non-reasoning models.
         ...(noReasoning || (opts?.reasoning === "off" && cfg.kind === "openai-compatible") ? { reasoning_effort: "none" } : {}),
       }),
-    });
+    };
+    return opts?.onText ? streamOpenai(cfg, `${base}/chat/completions`, init, opts.onText) : request(cfg, `${base}/chat/completions`, init);
+  };
 
   const modelKey = `${base}|${cfg.model}`;
   let raw: unknown;
@@ -464,15 +556,7 @@ async function openaiTurn(
       raw = await send(true);
     } else throw err;
   }
-  const data = raw as {
-    choices: {
-      finish_reason?: string | null;
-      message: {
-        content: string | null;
-        tool_calls?: { id: string; function: { name: string; arguments: string } }[];
-      };
-    }[];
-  };
+  const data = raw as OpenaiReply;
 
   const msg = data.choices[0]?.message;
   if (!msg) throw new ProviderError("server", "The provider returned no answer.");
@@ -480,7 +564,70 @@ async function openaiTurn(
     const parsed = parseArgsStrict(c.function.arguments);
     return { id: c.id, name: c.function.name, args: parsed.args, ...(parsed.error ? { argsError: parsed.error } : {}) };
   });
-  return { text: (msg.content ?? "").trim(), toolCalls, truncated: data.choices[0]?.finish_reason === "length" };
+  const u = data.usage;
+  return {
+    text: (msg.content ?? "").trim(),
+    toolCalls,
+    truncated: data.choices[0]?.finish_reason === "length",
+    usage: u ? usageOf({ input: num(u.prompt_tokens), output: num(u.completion_tokens), cached: num(u.prompt_tokens_details?.cached_tokens) }) : undefined,
+  };
+}
+
+interface OpenaiReply {
+  choices: {
+    finish_reason?: string | null;
+    message: {
+      content: string | null;
+      tool_calls?: { id: string; function: { name: string; arguments: string } }[];
+    };
+  }[];
+  usage?: { prompt_tokens?: number; completion_tokens?: number; prompt_tokens_details?: { cached_tokens?: number } };
+}
+
+/** Reads an OpenAI-style chunk stream into the object the non-streamed call returns. */
+async function streamOpenai(cfg: ProviderConfig, url: string, init: RequestInit, onText: (d: string) => void): Promise<OpenaiReply> {
+  let content = "";
+  let finish: string | null | undefined;
+  let usage: OpenaiReply["usage"];
+  const calls: { id: string; name: string; args: string }[] = [];
+  await requestStream(cfg, url, init, (e) => {
+    let d: Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
+    try {
+      d = JSON.parse(e.data);
+    } catch {
+      return;
+    }
+    if (d.error) throw new ProviderError("server", `The provider stopped the reply: ${d.error.message ?? "unknown error"}`);
+    if (d.usage) usage = d.usage;
+    const choice = d.choices?.[0];
+    if (!choice) return;
+    if (choice.finish_reason) finish = choice.finish_reason;
+    const delta = choice.delta ?? {};
+    if (typeof delta.content === "string" && delta.content) {
+      content += delta.content;
+      onText(delta.content);
+    }
+    for (const t of delta.tool_calls ?? []) {
+      // Pieces of one call share an index; the id and name arrive on the first piece, the arguments in fragments.
+      const c = (calls[t.index ?? 0] ??= { id: "", name: "", args: "" });
+      if (t.id) c.id = t.id;
+      if (t.function?.name) c.name += t.function.name;
+      if (t.function?.arguments) c.args += t.function.arguments;
+    }
+  });
+  const made = calls.filter(Boolean);
+  return {
+    choices: [
+      {
+        finish_reason: finish,
+        message: {
+          content: content || null,
+          ...(made.length > 0 ? { tool_calls: made.map((c, i) => ({ id: c.id || `call_${i}`, function: { name: c.name, arguments: c.args } })) } : {}),
+        },
+      },
+    ],
+    usage,
+  };
 }
 
 // ---- Gemini
@@ -527,7 +674,8 @@ async function geminiTurn(
     }
   }
 
-  const data = (await request(cfg, `${GEMINI_URL}/models/${encodeURIComponent(cfg.model)}:generateContent`, {
+  const geminiUrl = `${GEMINI_URL}/models/${encodeURIComponent(cfg.model)}:${opts?.onText ? "streamGenerateContent?alt=sse" : "generateContent"}`;
+  const init: RequestInit = {
     method: "POST",
     headers: { "content-type": "application/json", "x-goog-api-key": cfg.apiKey },
     signal,
@@ -556,12 +704,8 @@ async function geminiTurn(
           }
         : {}),
     }),
-  })) as {
-    candidates?: {
-      finishReason?: string;
-      content?: { parts?: { text?: string; thought?: boolean; functionCall?: { name: string; args?: unknown } }[] };
-    }[];
   };
+  const data = (opts?.onText ? await streamGemini(cfg, geminiUrl, init, opts.onText) : await request(cfg, geminiUrl, init)) as GeminiReply;
 
   const parts = data.candidates?.[0]?.content?.parts ?? [];
   if (parts.length === 0) throw new ProviderError("server", "The provider returned no answer.");
@@ -578,7 +722,49 @@ async function geminiTurn(
       .map((p) => ({ id: `call_${turnId}_${n++}`, name: p.functionCall!.name, args: parseArgs(p.functionCall!.args) })),
     raw: parts,
     truncated: data.candidates?.[0]?.finishReason === "MAX_TOKENS",
+    usage: data.usageMetadata
+      ? usageOf({ input: num(data.usageMetadata.promptTokenCount), output: num(data.usageMetadata.candidatesTokenCount), cached: num(data.usageMetadata.cachedContentTokenCount) })
+      : undefined,
   };
+}
+
+interface GeminiPart {
+  text?: string;
+  thought?: boolean;
+  functionCall?: { name: string; args?: unknown };
+  [k: string]: unknown;
+}
+interface GeminiReply {
+  candidates?: { finishReason?: string; content?: { parts?: GeminiPart[] } }[];
+  usageMetadata?: { promptTokenCount?: number; candidatesTokenCount?: number; cachedContentTokenCount?: number };
+}
+
+/** Reads Gemini's chunk stream into the object the non-streamed call returns, keeping every part (thought signatures included) in order. */
+async function streamGemini(cfg: ProviderConfig, url: string, init: RequestInit, onText: (d: string) => void): Promise<GeminiReply> {
+  const parts: GeminiPart[] = [];
+  let finish: string | undefined;
+  let usage: GeminiReply["usageMetadata"];
+  await requestStream(cfg, url, init, (e) => {
+    let d: GeminiReply & { error?: { message?: string } };
+    try {
+      d = JSON.parse(e.data);
+    } catch {
+      return;
+    }
+    if (d.error) throw new ProviderError("server", `The provider stopped the reply: ${d.error.message ?? "unknown error"}`);
+    if (d.usageMetadata) usage = d.usageMetadata;
+    const cand = d.candidates?.[0];
+    if (cand?.finishReason) finish = cand.finishReason;
+    for (const p of cand?.content?.parts ?? []) {
+      if (p.text && !p.thought) onText(p.text);
+      const prev = parts[parts.length - 1];
+      // Neighbouring plain-text fragments are one piece of text; anything carrying more than text stays as sent.
+      const plain = (x: GeminiPart | undefined) => !!x && typeof x.text === "string" && !x.thought && Object.keys(x).length === 1;
+      if (plain(p) && plain(prev)) prev.text = (prev.text ?? "") + p.text;
+      else parts.push({ ...p });
+    }
+  });
+  return { candidates: [{ finishReason: finish, content: { parts } }], usageMetadata: usage };
 }
 
 function safeJson(s: string): unknown {

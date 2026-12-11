@@ -437,6 +437,7 @@ async function runLiteTurn(opts: LiteOptions, produced: ChatMessage[]): Promise<
   try {
     const turn = await chat(cfg, LITE_SYSTEM, [{ role: "user", text: `Question: ${question}\n\nFACTS\n${facts}` }], [], signal, NARRATION);
     narration = turn.truncated ? cutToLastSentence(turn.text) : turn.text;
+    if (turn.usage) onEvent?.({ type: "usage", usage: turn.usage });
   } catch (err) {
     if (err instanceof ProviderError && err.kind === "aborted") throw err;
     findings.push({

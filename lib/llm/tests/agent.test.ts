@@ -292,3 +292,47 @@ test("salvage: cuts back to the last tool message, drops a dangling call, and nu
   assert.deepEqual(kept?.map((m) => m.role), ["assistant", "tool", "assistant"]);
   assert.match(stoppedNote(new Error("boom.")), /^No answer followed: boom\./);
 });
+
+// ------------------------------------------------------------ streaming and usage events
+
+test("full mode streams: text pieces reach onEvent, and the model is asked to stream", async () => {
+  let asked: unknown;
+  const chat: typeof chatTurn = async (_c, _s, _m, _t, _sig, opts) => {
+    asked = opts?.onText;
+    opts?.onText?.("Hel");
+    opts?.onText?.("lo.");
+    return { text: "Hello.", toolCalls: [] };
+  };
+  const events: AgentEvent[] = [];
+  await runAgent({ cfg, history: userQ, env, chat, tools: [echo], onEvent: (e) => events.push(e) });
+  assert.equal(typeof asked, "function");
+  assert.deepEqual(events.filter((e) => e.type === "text").map((e) => (e as { delta: string }).delta), ["Hel", "lo."]);
+});
+
+test("without an event listener nothing is streamed", async () => {
+  let opts: unknown = "unset";
+  const chat: typeof chatTurn = async (_c, _s, _m, _t, _sig, o) => {
+    opts = o;
+    return { text: "Hello.", toolCalls: [] };
+  };
+  await runAgent({ cfg, history: userQ, env, chat, tools: [echo] });
+  assert.equal(opts, undefined);
+});
+
+test("usage is summed across the model calls of a turn and reported as a running total", async () => {
+  const turns: ChatTurn[] = [
+    { ...call("echo", { x: 1 }), usage: { input: 100, output: 10 } },
+    { ...say("Done."), usage: { input: 150, output: 20, cached: 90 } },
+  ];
+  const { chat } = scripted(turns);
+  const totals: unknown[] = [];
+  await runAgent({ cfg, history: userQ, env, chat, tools: [echo], onEvent: (e) => e.type === "usage" && totals.push(e.usage) });
+  assert.deepEqual(totals, [{ input: 100, output: 10 }, { input: 250, output: 30, cached: 90 }]);
+});
+
+test("a provider that reports no usage sends no usage event", async () => {
+  const { chat } = scripted([say("Hello.")]);
+  const events: AgentEvent[] = [];
+  await runAgent({ cfg, history: userQ, env, chat, tools: [echo], onEvent: (e) => events.push(e) });
+  assert.equal(events.some((e) => e.type === "usage"), false);
+});

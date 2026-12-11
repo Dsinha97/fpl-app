@@ -38,6 +38,12 @@ test("buildEntry: the facts of one turn, with no key or address in it", () => {
   assert.ok(!/apiKey|baseUrl|localhost/.test(text));
 });
 
+test("buildEntry: tokens are kept when the provider reported them and absent when it did not", () => {
+  assert.deepEqual(buildEntry({ ...base, tokens: { input: 1200, output: 80, cached: 1000 } }).tokens, { input: 1200, output: 80, cached: 1000 });
+  assert.equal("tokens" in buildEntry(base), false, "no report is not zero");
+  assert.ok(diagnostics(buildEntry({ ...base, tokens: { input: 5 } })).includes('"tokens"'));
+});
+
 test("buildEntry: a failed turn records the error, and a truncation finding sets the flag", () => {
   const e = buildEntry({ ...base, outcome: "failed", error: "boom", findings: [{ kind: "truncated", detail: "cut" }] });
   assert.equal(e.outcome, "failed");
