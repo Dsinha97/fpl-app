@@ -43,6 +43,7 @@ Every page opens with an `Up:` line naming this index and its one map.
 | [player-profile.md](player-profile.md) | The three-tab full player card reachable from every page, and the owner-scoped shortlist |
 | [ownership-and-leagues.md](ownership-and-leagues.md) | Exact mini-league effective ownership, the league-314 top-1k sample, and adding rivals from a league's standings |
 | [decision-analytics.md](decision-analytics.md) | Season-wide scoring of decisions already made — captain success, transfer success, chip ROI, rank progression |
+| [ai-chat.md](ai-chat.md) | `/chat`: a model that narrates the app's own engine results — tools, Full vs Lite mode, where the API key lives, the answer checks and their known limits |
 
 ## Platform
 

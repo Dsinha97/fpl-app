@@ -11,7 +11,8 @@ related:
   - player-profile.md
   - ownership-and-leagues.md
   - decision-analytics.md
-updated: 2026-10-18
+  - ai-chat.md
+updated: 2026-12-10
 ---
 # Features and surfaces (Map of Content)
 
@@ -29,6 +30,7 @@ What the owner sees and uses: the routes and cards, and the analytics they show.
 | [player-profile.md](../player-profile.md) | The three-tab full player card reachable from every page, and the owner-scoped shortlist |
 | [ownership-and-leagues.md](../ownership-and-leagues.md) | Exact mini-league effective ownership, the league-314 top-1k sample, and adding rivals from a league's standings |
 | [decision-analytics.md](../decision-analytics.md) | Season-wide scoring of decisions already made — captain success, transfer success, chip ROI, rank progression |
+| [ai-chat.md](../ai-chat.md) | `/chat`: a model that narrates the app's own engine results — tools, Full vs Lite mode, key storage, the answer checks |
 
 ## Sources
 

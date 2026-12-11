@@ -47,7 +47,7 @@ export interface ToolDef {
 
 /**
  * Standing caveat attached to every projection-based result.
- * Dated 2026-12-04, from docs/wiki/xp-model.md: the DSI-186 accuracy gate was
+ * Dated 2026-12-03, from docs/wiki/xp-model.md: the DSI-186 accuracy gate was
  * not met and current-season form is not in the model. Update this when the
  * wiki page changes, not the other way round.
  */
