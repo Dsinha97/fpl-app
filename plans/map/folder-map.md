@@ -25,11 +25,12 @@
 |---|---|---|---|---|---|
 | [.agents](../../.agents/) | other (unknown) | ignored | 8 / 0 / 0 / 1 | - | (description needed) |
 | [.claude](../../.claude/) | other (unknown) | tracked | 24 / 0 / 0 / 6 | - | (description needed) |
+| [.gitattributes](../../.gitattributes) | file (unknown) | tracked | 0 / 0 / 0 / 1 | - | (description needed) |
 | [.github](../../.github/) | other (unknown) | tracked | 2 / 0 / 0 / 1 | - | (description needed) |
 | [.gitignore](../../.gitignore) | file (unknown) | tracked | 0 / 0 / 0 / 1 | - | (description needed) |
 | [.ignore](../../.ignore) | file (unknown) | tracked | 0 / 0 / 0 / 1 | - | (description needed) |
 | [.mcp.json](../../.mcp.json) | file (unknown) | tracked | 1 / 0 / 0 / 0 | - | (description needed) |
-| [.next](../../.next/) | other (unknown) | ignored | 1058 / 0 / 4 / 1559 | - | (description needed) |
+| [.next](../../.next/) | other (unknown) | ignored | 1072 / 0 / 4 / 1571 | - | (description needed) |
 | [.nvmrc](../../.nvmrc) | file (unknown) | tracked | 0 / 0 / 0 / 1 | - | (description needed) |
 | [.obsidian](../../.obsidian/) | other (unknown) | ignored | 7 / 0 / 0 / 1 | - | (description needed) |
 | [.wrangler](../../.wrangler/) | other (unknown) | ignored | 0 / 0 / 0 / 6 | - | (description needed) |
@@ -43,11 +44,11 @@
 | [References](../../References/) | other (unknown) | ignored | 28 / 0 / 7 / 0 | - | (description needed) |
 | [Screens](../../Screens/) | other (unknown) | ignored | 0 / 0 / 49 / 0 | - | (description needed) |
 | [app](../../app/) | other (unknown) | tracked | 48 / 0 / 2 / 0 | - | (description needed) |
-| [components](../../components/) | other (unknown) | tracked | 85 / 0 / 0 / 0 | - | (description needed) |
+| [components](../../components/) | other (unknown) | tracked | 86 / 0 / 0 / 0 | - | (description needed) |
 | [components.json](../../components.json) | file (unknown) | tracked | 1 / 0 / 0 / 0 | - | (description needed) |
 | [docs](../../docs/) | other (unknown) | tracked | 130 / 63 / 0 / 1 | - | (description needed) |
 | [eslint.config.mjs](../../eslint.config.mjs) | file (unknown) | tracked | 1 / 0 / 0 / 0 | - | (description needed) |
-| [graft](../../graft/) | other (unknown) | ignored | 239 / 0 / 0 / 0 | - | (description needed) |
+| [graft](../../graft/) | other (unknown) | ignored | 240 / 0 / 0 / 0 | - | (description needed) |
 | [lib](../../lib/) | other (unknown) | tracked | 84 / 0 / 0 / 0 | - | (description needed) |
 | [linear-export](../../linear-export/) | other (unknown) | ignored | 5 / 0 / 0 / 0 | - | (description needed) |
 | [log.md](../../log.md) | file (unknown) | tracked | 1 / 0 / 0 / 0 | - | (description needed) |
@@ -63,7 +64,7 @@
 | [public](../../public/) | other (unknown) | tracked | 2 / 0 / 4 / 1 | - | (description needed) |
 | [scripts](../../scripts/) | other (unknown) | tracked | 23 / 0 / 0 / 1 | - | (description needed) |
 | [supabase](../../supabase/) | other (unknown) | tracked | 35 / 0 / 0 / 55 | - | (description needed) |
-| [tools](../../tools/) | tool (unknown) | tracked | 6 / 0 / 0 / 0 | - | (description needed) |
+| [tools](../../tools/) | tool (unknown) | tracked | 10 / 0 / 0 / 0 | - | (description needed) |
 | [tsconfig.json](../../tsconfig.json) | file (unknown) | tracked | 1 / 0 / 0 / 0 | - | (description needed) |
 | [tsconfig.tsbuildinfo](../../tsconfig.tsbuildinfo) | file (unknown) | ignored | 0 / 0 / 0 / 1 | - | (description needed) |
 | [wrangler.jsonc](../../wrangler.jsonc) | file (unknown) | tracked | 0 / 0 / 0 / 1 | - | (description needed) |
