@@ -172,7 +172,7 @@ export async function loadGameweekReview(
   );
   const bench: BenchReview = {
     recovered,
-    stranded: Math.max(0, state.squadPoints.benchRaw - recovered),
+    stranded: Math.max(0, state.squadPoints.benchRaw - state.squadPoints.benchScored - recovered),
     fplPointsOnBench: historyByEvent.get(event)?.pointsOnBench ?? null,
   };
 

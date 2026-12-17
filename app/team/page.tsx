@@ -310,7 +310,7 @@ function GameweekSummary({
           items={[
             { label: "As picked", value: score.asPicked, accent: true },
             { label: "FPL recorded", value: history?.points ?? "—" },
-            { label: "On bench", value: history?.points_on_bench ?? score.benchRaw },
+            { label: "On bench", value: history?.points_on_bench ?? Math.max(0, score.benchRaw - score.benchScored) },
           ]}
         />
       </div>
@@ -320,6 +320,7 @@ function GameweekSummary({
         {score.captain && score.captain.added !== 0
           ? ` + ${score.captain.added} armband (${captainName} ×${score.captain.multiplier})`
           : ""}
+        {score.benchScored > 0 ? ` + ${score.benchScored} bench` : ""}
         {hit > 0 ? ` · FPL total includes a −${hit} transfer hit` : ""}
       </p>
 
@@ -1164,7 +1165,7 @@ export default function TeamPage() {
                   : ""
               }${
                 scored.fixtures > 1 ? ` · ${scored.fixtures} fixtures` : ""
-              }${p.position >= 12 ? " · benched, counted only under a Bench Boost" : ""}`,
+              }${p.position >= 12 ? (p.multiplier > 0 ? " · bench (counted)" : " · benched, counted only under a Bench Boost") : ""}`,
         decimals: 0,
         unit: "pts",
         isCaptain: p.isCaptain,
@@ -1203,7 +1204,9 @@ export default function TeamPage() {
     return layoutFromPicks(
       gwPicks,
       (id) => data.players.get(id)?.element_type,
-      `bench scored ${gwScore.benchRaw}`,
+      gwScore.benchScored > 0
+        ? `bench scored ${gwScore.benchScored} (counted)`
+        : `bench scored ${gwScore.benchRaw}`,
     );
   }, [gwPicks, data, gwScore]);
 
