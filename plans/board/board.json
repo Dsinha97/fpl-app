@@ -1,0 +1,9 @@
+{
+  "events": ["general"],
+  "co_equal": ["claude", "antigravity"],
+  "lane_agents": [],
+  "due_source_default": "",
+  "legacy_boards": [],
+  "private_paths": [],
+  "linear": {"enabled": false, "team": "", "mode": "mirror"}
+}

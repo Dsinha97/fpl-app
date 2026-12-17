@@ -1,0 +1,8 @@
+{
+  "status": {"draft": "Backlog", "ready": "Todo", "running": "In Progress", "review": "In Review", "done": "Done", "blocked": "Todo"},
+  "blocked_label": "blocked",
+  "priority": {"P1": "High", "P2": "Medium", "P3": "Low"},
+  "label_prefix": "event:",
+  "footer": "Mirror of {id}; the local board is the source of truth.",
+  "skip_import_status": ["Done", "Canceled", "Cancelled", "Duplicate"]
+}
