@@ -193,6 +193,9 @@ export function GameweekReviewPanel({
           <section className="rounded-lg border border-zinc-200 bg-white p-4 dark:border-purple-900/40 dark:bg-card">
             <h2 className="text-sm font-semibold text-zinc-950 dark:text-zinc-50">Bench</h2>
             <div className="mt-2 space-y-1 text-sm text-zinc-700 dark:text-zinc-300">
+              {review.state.squadPoints.benchScored > 0 && (
+                <p>Counted from bench: {review.state.squadPoints.benchScored} pts</p>
+              )}
               <p>Recovered by auto-subs (projected): {review.bench.recovered} pts</p>
               <p>Still stranded on the bench: {review.bench.stranded} pts</p>
               {review.bench.fplPointsOnBench !== null && (

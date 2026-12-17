@@ -2,6 +2,8 @@
 
 One line per entry, most recent first.
 
+- 2026-12-17 — [claude] TKT-002 and TKT-015 ingested. **`lineup-captain-bench.md`**: captain-score backtest paragraph (DSI-218: no archive edge for the EV rule, small unvalidated live gain, penalty term unproven, managers beat every rule; `captainScore` unchanged), new source [sprint-captain-ev-backtest.md](../sprints/sprint-captain-ev-backtest.md). **`deadline-and-matchday.md`**: Bench Boost weeks paragraph under Review (DSI-228: `benchScored`, GW15 80 to 96, GW14 unchanged; the Review's captain line left as a labelling difference). `docs/linear.md` Shipped rows for DSI-218 and DSI-228. No timeline entry.
+
 - 2026-12-10 — [claude] `docs/linear.md`: added the Shipped row for DSI-226 (AI chat, PR 74), linking `ai-chat.md`. No topic page changed.
 
 - 2026-12-10 — [claude] **`ai-chat.md`**: key storage rewritten for the passphrase option (a remembered key is now stored AES-GCM encrypted, with an unlock screen; plain-text storage is no longer written). Prompted by the CodeQL clear-text-storage alert on PR 74.

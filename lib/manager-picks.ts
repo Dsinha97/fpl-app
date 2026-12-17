@@ -52,10 +52,12 @@ export interface SquadPoints {
   startersRaw: number;
   /** The captain's extra points on their own — never folded into startersRaw. */
   captain: { element: number; raw: number; multiplier: number; added: number } | null;
-  /** startersRaw + captain.added — what the XI on screen adds up to. */
+  /** startersRaw + captain.added + benchScored — what the squad as picked adds up to. */
   asPicked: number;
-  /** Σ over bench of points. Only actually scored under a Bench Boost. */
+  /** Σ over bench of points. */
   benchRaw: number;
+  /** Σ over bench picks of points * multiplier. Non-zero when FPL's own bench multipliers are > 0 (e.g. Bench Boost). */
+  benchScored: number;
   /** Picks with no stats row at all for the event. */
   missing: number[];
 }
@@ -305,13 +307,20 @@ export function squadPointsFor(
     }
   }
 
-  const benchRaw = benchOf(picks).reduce((sum, p) => sum + pointsOf(p.element), 0);
+  let benchRaw = 0;
+  let benchScored = 0;
+  for (const p of benchOf(picks)) {
+    const raw = pointsOf(p.element);
+    benchRaw += raw;
+    benchScored += raw * p.multiplier;
+  }
 
   return {
     startersRaw,
     captain,
-    asPicked: startersRaw + (captain?.added ?? 0),
+    asPicked: startersRaw + (captain?.added ?? 0) + benchScored,
     benchRaw,
+    benchScored,
     missing,
   };
 }

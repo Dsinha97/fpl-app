@@ -1276,8 +1276,13 @@ export default function DeadlinePage() {
                               labelAddon={
                                 <InfoTooltip label="About the live points">
                                   Live points, starters + captain
-                                  {gwState.autoSubs.length > 0 ? " + projected subs" : ""}. Bench score (
-                                  {gwState.squadPoints.benchRaw}) only counts under a live Bench Boost.
+                                  {gwState.squadPoints.benchScored > 0
+                                    ? ` + bench (${gwState.squadPoints.benchScored})`
+                                    : ""}
+                                  {gwState.autoSubs.length > 0 ? " + projected subs" : ""}.
+                                  {gwState.squadPoints.benchScored === 0
+                                    ? ` Bench score (${gwState.squadPoints.benchRaw}) only counts under a live Bench Boost.`
+                                    : ""}
                                 </InfoTooltip>
                               }
                               value={gwState.liveTotal}

@@ -160,7 +160,16 @@ def read_active(root):
 def write_active(root, text):
     p = Path(root) / ACTIVE_REL
     p.parent.mkdir(parents=True, exist_ok=True)
-    p.write_text(text, encoding="utf-8", newline="\n")
+    tmp = p.with_name(p.name + ".tmp")
+    tmp.write_text(text, encoding="utf-8", newline="\n")
+    for attempt in range(5):  # Windows refuses os.replace while a reader holds the file open
+        try:
+            os.replace(tmp, p)
+            return
+        except PermissionError:
+            if attempt == 4:
+                raise
+            time.sleep(0.05)
 
 
 def claim_line(agent, what, now, ttl):

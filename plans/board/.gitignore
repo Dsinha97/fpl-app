@@ -1,0 +1,4 @@
+.linear/
+BOARD.md
+tickets/*
+!tickets/.gitkeep

@@ -33,7 +33,13 @@ Checks (each failure is printed; exit code 1 if any):
      the counts of READ IN FULL, PARTIAL, SKIPPED, NOT OPENED, fails, warns,
      result, and --overturned N: how many spot-checked claims the reviewer
      found wrong). The file gets a header when new. Read it to see how often
-     handoffs overclaim.
+     handoffs overclaim. --rework N adds a last column, rework: how many times
+     the person sent the delivered work back. A log made without it keeps its
+     12 columns; --rework on such a log is refused (nothing is written), and a
+     log with any other header is never appended to.
+  9. --footer prints, after the check, a Markdown delivery footer (the result
+     and the counts, to paste under the handoff) and a prompt for a fresh
+     checker session. It reads the same files and writes nothing.
 """
 import argparse
 import datetime
@@ -177,6 +183,24 @@ def check(brief_text, handoff_text, read_paths=None, root=".", hashes=True):
     return {"inputs": inputs, "rows": rows, "fails": fails, "warns": warns}
 
 
+def footer_text(brief, handoff, inputs, rows, fails, warns, hashes, read_log):
+    today = datetime.date.today().isoformat()
+    n = {st: sum(1 for r in rows if r[1] == st) for st in STATUSES}
+    result = "FAIL" if fails else "PASS"
+    foot = (f"Coverage check: {result} on {today} by coverage_check.py. Inputs {len(inputs)}: read in full {n['READ IN FULL']}, "
+            f"partial {n['PARTIAL']}, skipped {n['SKIPPED']}, not opened {n['NOT OPENED']}; fails {len(fails)}, warns {len(warns)}. "
+            f"Hashes {'checked' if hashes else 'not checked'}; read log {'used' if read_log else 'not used'}. "
+            "This line says the table is complete and consistent, not that the claims are true.")
+    prompt = (f"You are a checker with no memory of this work. Read `{brief}` (the brief) and `{handoff}` (the handoff). "
+              "Do not rely on the worker's own summary. 1. Run `python tools/coverage_check.py "
+              f"{brief} {handoff}` and report its result first. 2. Pick two or three claims yourself (a count, a quote, a "
+              "'no match' row) and open the source for each. A claim with no file and line, quote or tool output behind it is "
+              "Unverified. 3. For each claim you open, look for the evidence that would show it wrong and say what you found. "
+              "4. Return a verdict PASS, FAIL or BLOCKED, then: claims tried (confirmed, needs checking, ruled out, with the "
+              "file and line), rule breaches, and what you could not check. You are read-only: change nothing.")
+    return foot, prompt
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("brief")
@@ -186,6 +210,8 @@ def main():
     ap.add_argument("--no-hash", action="store_true")
     ap.add_argument("--log", help="append one row for this run to a TSV file")
     ap.add_argument("--overturned", type=int, help="spot-checked claims the reviewer found wrong (goes in the log row)")
+    ap.add_argument("--rework", type=int, help="times the person sent the delivered work back (adds a last 'rework' column to the log)")
+    ap.add_argument("--footer", action="store_true", help="also print a delivery footer and a fresh-checker prompt")
     a = ap.parse_args()
     opened = None
     if a.read_log:
@@ -202,6 +228,9 @@ def main():
     for f in fails:
         print("FAIL:", f)
     print(f"inputs={len(inputs)} rows={len(rows)} fails={len(fails)} warns={len(warns)}")
+    if a.footer:
+        foot, prompt = footer_text(a.brief, a.handoff, inputs, rows, fails, warns, not a.no_hash, bool(a.read_log))
+        print("\n--- delivery footer (paste under the handoff) ---\n" + foot + "\n\n--- checker prompt (paste into a fresh session) ---\n" + prompt)
     if a.log:
         count = {s: sum(1 for r in rows if r[1] == s) for s in STATUSES}
         head = ["date", "brief", "handoff", "inputs", "read_in_full", "partial", "skipped", "not_opened",
@@ -211,6 +240,20 @@ def main():
                "FAIL" if fails else "PASS", "" if a.overturned is None else a.overturned]
         log = Path(a.log)
         new = not log.exists()
+        if not new:
+            first = log.read_text(encoding="utf-8").split("\n", 1)[0].split("\t")
+            if first == head + ["rework"]:
+                head = first
+            elif first != head:
+                print(f"FAIL: {log} has a header this tool does not write; not appending", file=sys.stderr)
+                return 2
+            elif a.rework is not None:
+                print(f"FAIL: {log} has no rework column (made before --rework existed); start a new log; nothing written", file=sys.stderr)
+                return 2
+        elif a.rework is not None:
+            head = head + ["rework"]
+        if len(head) == 13:
+            row.append("" if a.rework is None else a.rework)
         with open(log, "a", encoding="utf-8", newline="\n") as f:
             if new:
                 f.write("\t".join(head) + "\n")

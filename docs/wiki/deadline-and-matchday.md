@@ -51,6 +51,13 @@ transfers, from `manager_transfers` (already written by `sync-manager`; genuinel
 owner's first real transfer, not a broken read — the first one landed 2026-08-25, see
 "Transfer ledger" below).
 
+**Bench Boost weeks (DSI-228, 2026-12-17):** bench points that FPL's own pick multiplier already
+scores are counted (`benchScored` in `lib/manager-picks.ts`: points × multiplier, so 0 on a normal
+week), in the live total, the Squad view's "As picked" and the stranded figure; auto-sub projection
+skips bench players who already score. GW15 for the owner went 80 to 96 (matches FPL); GW14, no
+chip, stays 46. No chip rule is hardcoded. The Review's captain line shows raw points × multiplier,
+a labelling difference from the Squad view's multiplied total, left as is.
+
 ### `/review` moved under `/team`'s gameweek selector (Sprint 33, 2026-09-05)
 
 `/review` was the post-mortem on a finished gameweek. `/team`'s gameweek selector **already was** a

@@ -298,6 +298,7 @@ export function projectAutoSubs(
     if (outType === undefined) continue;
 
     for (const candidate of bench) {
+      if (candidate.multiplier > 0) continue; // already scoring via FPL's multiplier (e.g. Bench Boost)
       if (used.has(candidate.element)) continue;
       const candidateLive = live.get(candidate.element);
       if (!candidateLive || candidateLive.minutes === 0) continue; // didn't play either
@@ -409,13 +410,14 @@ export async function loadGameweekState(
   const captaincy = resolveCaptaincy(starters, detail, status);
   const autoSubs = projectAutoSubs(starters, bench, elementTypeOf, detail, status, limits);
 
-  // Re-total: swap the captain's added-multiplier term onto the effective
-  // captain, then add in whatever the projected substitutes contributed
-  // (the blanks they replace already contributed 0, so nothing to subtract).
-  let liveTotal = squadPoints.startersRaw;
+  // Re-total: starters + any bench points already scored via FPL's
+  // multiplier (e.g. Bench Boost), then swap the captain's added-multiplier
+  // term onto the effective captain and add projected auto-subs.
+  let liveTotal = squadPoints.startersRaw + squadPoints.benchScored;
   if (captaincy.effectiveElement !== -1) {
     const raw = detail.get(captaincy.effectiveElement)?.points ?? 0;
-    liveTotal += raw; // the extra multiplier-1 copy
+    const extraMult = (squadPoints.captain?.multiplier ?? 2) - 1;
+    liveTotal += raw * extraMult;
   }
   for (const sub of autoSubs) {
     liveTotal += detail.get(sub.inElement)?.points ?? 0;
