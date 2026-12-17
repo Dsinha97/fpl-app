@@ -670,10 +670,11 @@ async function main() {
     m.set(r.player_id, prev);
   }
 
-  // Group picks by (entry_id, event)
+  // Group all 15 picks by (entry_id, event); XI uses position <= 11, while
+  // human captain/vice lookup reads all 15 positions (e.g. when FPL moves a
+  // 0-minute captain onto the bench in final picks).
   const picksBySquad = new Map<string, ManagerPickRow[]>();
   for (const p of managerPicks) {
-    if (p.position > 11) continue;
     const k = `${p.entry_id}:${p.event}`;
     const list = picksBySquad.get(k);
     if (list) list.push(p);
@@ -682,15 +683,17 @@ async function main() {
 
   const suiteBCases: { xi: LineupCandidate[]; truth: Map<number, TruthStat> }[] = [];
   let humanTotal = 0;
+  let humanArmbandOutsideXi = 0;
   let skippedSquads = 0;
 
   for (const picks of picksBySquad.values()) {
     const ev = picks[0].event;
     const truthMap = truthByEvent.get(ev) ?? new Map<number, TruthStat>();
+    const starters = picks.filter((p) => p.position <= 11);
     const xi: LineupCandidate[] = [];
     let missingPred = false;
 
-    for (const p of picks) {
+    for (const p of starters) {
       const pred = predByEventPlayer.get(`${ev}:${p.element}`);
       const meta = playerById.get(p.element);
       if (!pred || !meta) {
@@ -719,6 +722,9 @@ async function main() {
 
     const cap = picks.find((p) => p.is_captain);
     const vice = picks.find((p) => p.is_vice_captain);
+    if ((cap && cap.position > 11) || (vice && vice.position > 11)) {
+      humanArmbandOutsideXi++;
+    }
     if (cap && vice) {
       humanTotal += realisedArmbandPoints({ captainId: cap.element, viceId: vice.element }, truthMap).points;
     }
@@ -726,7 +732,9 @@ async function main() {
     suiteBCases.push({ xi, truth: truthMap });
   }
 
-  console.error(`Suite B evaluated=${suiteBCases.length} skipped=${skippedSquads}`);
+  console.error(
+    `Suite B evaluated=${suiteBCases.length} skipped=${skippedSquads} humanArmbandOutsideXi=${humanArmbandOutsideXi}`,
+  );
   const suiteBRes = evaluateSuite("Suite B: 2026-27 Real Squads (GW2-15)", suiteBCases, true);
 
   const output = {
@@ -735,6 +743,7 @@ async function main() {
       ...suiteBRes,
       deadlineCheck,
       skippedSquads,
+      humanArmbandOutsideXi,
       humanTotal,
       humanMean: suiteBCases.length > 0 ? humanTotal / suiteBCases.length : 0,
     },
