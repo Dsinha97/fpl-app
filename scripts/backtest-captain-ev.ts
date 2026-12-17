@@ -123,6 +123,7 @@ interface ArchivePredRow {
   appearance_probability: number | null;
   availability: number | null;
   xp: number | null;
+  deadline_time: string | null;
   captured_at: string;
 }
 interface ManagerPickRow {
@@ -572,7 +573,7 @@ async function main() {
   const [archivePreds, managerPicks, truth2627] = await Promise.all([
     fetchAll<ArchivePredRow>(
       "player_prediction_archive",
-      "event,player_id,fixture,fdr,expected_minutes,start_probability,appearance_probability,availability,xp,captured_at",
+      "event,player_id,fixture,fdr,expected_minutes,start_probability,appearance_probability,availability,xp,deadline_time,captured_at",
       "&season=eq.2026-27&event=lte.15",
       "event,player_id,fixture,captured_at",
     ),
@@ -601,6 +602,23 @@ async function main() {
     const prev = dedupPred.get(k);
     if (!prev || r.captured_at > prev.captured_at) dedupPred.set(k, r);
   }
+
+  // Verify every chosen row was captured strictly before that gameweek's deadline_time
+  let missingDeadline = 0;
+  let afterDeadline = 0;
+  for (const r of dedupPred.values()) {
+    if (r.deadline_time === null) {
+      missingDeadline++;
+    } else if (new Date(r.captured_at).getTime() > new Date(r.deadline_time).getTime()) {
+      afterDeadline++;
+    }
+  }
+  const deadlineCheck = {
+    checkedRows: dedupPred.size,
+    missingDeadline,
+    afterDeadline,
+  };
+  console.error(`Suite B deadlineCheck: ${JSON.stringify(deadlineCheck)}`);
 
   // Aggregate across fixtures per (event, player_id)
   interface AggPred {
@@ -715,6 +733,7 @@ async function main() {
     suiteA: [...suiteAResults, suiteAAll],
     suiteB: {
       ...suiteBRes,
+      deadlineCheck,
       skippedSquads,
       humanTotal,
       humanMean: suiteBCases.length > 0 ? humanTotal / suiteBCases.length : 0,
