@@ -137,6 +137,8 @@ a reader's summary of [architecture.md](architecture.md) and [roadmap.md](roadma
 | Accuracy claims — **closed on a null**: at the GW10 batch the model tied the last-5 baseline pooled and lost on no-shows and goalkeepers, so the gate was not met and no accuracy claim ships (Done in Linear 2026-11-10) | DSI-186 | M8 | [sprints/gw10-check-in.md](sprints/gw10-check-in.md) |
 | v1.6.0 follow-ups (keeper start-probability dilution; emulation-vs-live mismatch) — closed 2026-10-13, neither a confirmed regression; archived | DSI-216 | M8 | [sprints/dsi-185-minutes-model.md](sprints/dsi-185-minutes-model.md) |
 | AI chat: bring-your-own-key `/chat` over the app's own engines and news, with Lite mode, answer checks and a passphrase-encrypted remembered key (PR [#74](https://github.com/Dsinha97/fpl-app/pull/74), merged 2026-12-11; `embed-news` v3 and `search-news` v2 deployed) | DSI-226 | — | [wiki/ai-chat.md](wiki/ai-chat.md) |
+| Captain EV backtest, closed as a null: `ev_pair` has no archive-season edge (−58 pts over 3,354 squad-GWs); +56 pts on 140 correlated real squads is unvalidated; penalty term unproven; the managers beat every rule (952 vs 894 pts). `captainScore` unchanged | DSI-218 | — | [sprints/sprint-captain-ev-backtest.md](sprints/sprint-captain-ev-backtest.md) |
+| Fix: Bench Boost points counted in the live GW total, Squad view and Review (GW15 80 → 96, matching FPL; non-chip GW14 unchanged at 46) | DSI-228 | — | — |
 
 ## Canceled
 
@@ -151,7 +153,6 @@ Closed without being built. The reason stays with the row, since the issue itsel
 
 | Issue | Item | Milestone | Gate / blocker |
 |---|---|---|---|
-| DSI-218 | Captain score double-counts fixture and minutes already inside xP | — | Gate: a historical captain-pick backtest, current score vs EV rule (xP_c + P(no-show)·xP_v) on the same squads, reported whether or not it passes. Low priority, no milestone. Raised by the ML-model audit (2026-10-19, `docs/sources/ml-model-audit.md`) |
 | DSI-54 | Price-change prediction step 3 — **falls half run 2026-09-21; gate FAILS. Ship the heuristic** | M7 | Walk-forward over 36 nights: no budget shows a significant win (best p=0.18 at K=40). An earlier run of the same gate appeared to pass at K=10/K=20 — that was a broken feature (gameweek-reset differencing) handicapping the baseline, which shares the same input. Corrected, the baseline gains far more than the model. Nothing wired in; `priceProgress` remains the reading. Re-run once more history accumulates **and** the ownership-scaled threshold (sprint-38 §2b) is settled. See [sprints/sprint-38.md](sprints/sprint-38.md) §3 |
 | DSI-62 | Sprint 6 gap — EO column on `/players` | M8 | None — Sprint 10's engine exists. Opportunistic |
 | DSI-63 | Cloudflare Access gating | M8 | Weigh against `/settings` → Pipeline being deliberately public |
