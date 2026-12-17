@@ -6,6 +6,7 @@ aliases: [lineup, captaincy, bench order]
 sources:
   - sprints/sprint-43.md
   - sprints/sprint-18.md
+  - sprints/sprint-captain-ev-backtest.md
 related:
   - moc/engines-and-model.md
   - blocked-and-data-gaps.md
@@ -14,7 +15,7 @@ related:
   - xp-model.md
   - methodology.md
   - chip-strategy.md
-updated: 2026-10-19
+updated: 2026-12-17
 ---
 # Lineup, captain & bench
 
@@ -46,6 +47,15 @@ are populated, so "team strength is zero" is no longer true as a blanket stateme
 `CAPTAIN_MODEL_NOTE` string in `lib/lineup.ts` was corrected the same day — it now says the field
 is zero "in-season as much as pre-season" rather than promising data that never arrives. See
 [fpl-api-constraints.md](fpl-api-constraints.md).
+
+**Backtest of the captain score (DSI-218, 2026-12-17).** The candidate rule EV(c, v) = xP_c +
+P(c no-show)·xP_v was run against the current `captainScore` on identical XIs. Result: **no edge
+on the archive seasons** (−58 pts over 3,354 squad-gameweeks, 2026-27 in that suite −21); +56 pts
+on 140 real 2026-27 squads (10 managers, 14 correlated gameweeks) is small and unvalidated, with
+no interval computed; the penalty-taker term is unproven (weight picked in-sample, today's
+`penalties_order` applied to past weeks, negative on the larger suite). The managers' own
+armbands scored more than any rule on those 140 squads (952 vs 894). `captainScore` is unchanged.
+— [sprint-captain-ev-backtest.md](../sprints/sprint-captain-ev-backtest.md)
 
 ## Bench order
 
@@ -101,3 +111,4 @@ in 9 files, is now `squad-budget.ts`'s exported `totalSpend` — one implementat
 
 - [sprints/sprint-43.md](../sprints/sprint-43.md)
 - [sprints/sprint-18.md](../sprints/sprint-18.md)
+- [sprints/sprint-captain-ev-backtest.md](../sprints/sprint-captain-ev-backtest.md)
