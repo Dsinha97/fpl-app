@@ -91,7 +91,7 @@ The penalty-taker result is **unproven**. All three weights `w ∈ {0.10, 0.25, 
 - **Why Suite A and Suite B differ:** Suite A runs `deriveRates` on strictly prior seasons without in-season minutes/form updates, `availability` fixed to `1`, and `isPenaltyTaker = false` for `2023-24..2025-26`. Under noisy prior-only `xP`, `ev_pair` occasionally selects lower-minutes, higher-`xP` picks expecting vice-captain coverage (584 handovers vs 526 for `current`), which loses points in `2025-26` (`−273` pts). Suite B uses actual pre-deadline `player_prediction_archive` snapshots (with live `availability`, in-season minutes, and official `fdr`), where `ev_pair` scores `+56` pts over `current` across 140 correlated squad-GWs.
 - **Penalty duty (Stop Point #3):** Unproven — `isPenaltyTaker = false` in `2023-24..2025-26` (no archive test), negative on Suite A `2026-27` (`n = 390`), and positive only in-sample on Suite B (`n = 140`) with look-ahead `players.penalties_order`.
 - **Archive coverage:** `player_prediction_archive` begins at `2026-27` GW2 (GW1 is absent).
-- **Human-captain handover note:** Two GW8 captain handovers (where the picked captain played 0 minutes and sat at `position > 11` in FPL's final picks) were previously missed by the script; the corrected human figure (`952` pts, `6.800` mean) was confirmed by an independent SQL recompute.
+- **Human-captain handover note:** Five squads had a captain or vice-captain outside the XI in FPL's final picks (`humanArmbandOutsideXi = 5`), of which two are GW8 cases where the captain played 0 minutes and the armband passed to the vice-captain (previously missed by the script); the corrected human figure (`952` pts, `6.800` mean) was confirmed by an independent SQL recompute.
 
 ---
 
